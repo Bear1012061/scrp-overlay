@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>SCRP</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; cursor: pointer; user-select: none; }
+  img { display: block; pointer-events: none; }
+
+  /* MDT: one more button in the game's rail, drawn like its others: a flat
+     light blue icon on the rail with a lighter edge; while ours is showing,
+     a yellow icon on light blue with a yellow edge. */
+  :root { --rail: #22395b; --edge: #537bb1; --active: #6391ce; --active-edge: #ffff90; }
+  .mdt { height: 100%; display: flex; align-items: center; justify-content: center; background: var(--rail);
+    border-right: 9.5vw solid var(--edge); color: var(--active); }
+  .mdt img { display: none; }
+  /* The SCRP seal as a one-colour silhouette (assets/rail-icon.png). */
+  .mdt .seal { display: block; height: 60%; aspect-ratio: 1; background: currentColor;
+    -webkit-mask: url(../assets/rail-icon.png) center / contain no-repeat; }
+  .lookup .seal { height: 54%; -webkit-mask-image: url(../assets/lookup-icon.svg); }
+  .cad .seal { height: 54%; -webkit-mask-image: url(../assets/cad-icon.svg); }
+  .mdt:not(.active):hover .seal { color: #a5c9f5; }
+  .mdt.active { background: var(--active); border-right-color: var(--active-edge); color: var(--active-edge); }
+  .phone .seal { display: none; }
+
+  /* Phone: one more app on the game's home screen, the same size and shape. */
+  .phone { width: 100vw; height: 100vw; border-radius: 22vw; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(160deg, #1f4a85, #071930 70%); box-shadow: 0 3.5vw 0 rgba(72, 84, 96, .45); }
+  .phone img { width: 74%; }
+  .phone:active { transform: translateY(2px); box-shadow: 0 1.5vw 0 rgba(72, 84, 96, .45); }
+  .dot { display: none; }
+  .phone { position: relative; }
+  .phone .dot.on { display: flex; position: absolute; top: 0; right: 0; min-width: 32vw; height: 32vw; padding: 0 6vw;
+    border-radius: 999px; background: #ff3b30; color: #fff; border: 2.5vw solid #fff; box-sizing: border-box;
+    align-items: center; justify-content: center; font: 700 20vw/1 "Segoe UI", sans-serif; }
+  .cad { position: relative; }
+  .cad .dot.on { display: flex; position: absolute; top: 6%; right: 16%; min-width: 26%; height: 26%; padding: 0 4%;
+    border-radius: 999px; background: #e0435f; color: #fff; align-items: center; justify-content: center;
+    font: 700 clamp(8px, 16vh, 14px)/1 "Segoe UI", sans-serif; }
+  .pip { display: none; }
+  .cad .pip.on { display: block; position: absolute; left: 12%; bottom: 10%; width: 14%; aspect-ratio: 1; border-radius: 50%;
+    box-shadow: 0 0 0 1.5px var(--rail); }
+  .cad.active .pip { display: none; }   /* the tab itself shows it then */
+  .pip.green { background: #5cc98a; } .pip.blue { background: #7fb4ec; } .pip.amber { background: #e8b54a; }
+  .pip.orange { background: #f08a4b; } .pip.red { background: #e0435f; }
+  .phone ~ #hdr { height: 100vw; clip-path: inset(0 round 22vw); }
+  #hdr { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2147483647; pointer-events: none; mix-blend-mode: multiply; }
+</style>
+</head>
+<body>
+<div id="tab"><img src="../assets/icon.png" alt="SCRP"><span class="seal" aria-hidden="true"></span></div>
+<script src="hdr.js"></script>
+<script src="tab.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>SCRP tablet button</title>
+<style>
+  /* One more of the game's tool circles: dark grey with a lighter rim and a
+     white icon; a pale yellow rim while it's the one in use (the tablet is open). */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+  #b { position: absolute; left: 11%; top: 11%; width: 78%; height: 78%; border-radius: 50%; cursor: pointer;
+    background: linear-gradient(#555456, #434244); border: 5.2vw solid #5f5e61;
+    box-shadow: 0 0 0 .6vw rgba(20, 20, 22, .55); display: flex; align-items: center; justify-content: center; }
+  #b:hover { filter: brightness(1.1); }
+  #b:active { transform: scale(.96); }
+  #b.on { border-color: #f5e091; }
+  svg { width: 56%; height: 56%; }
+  #n { display: none; position: absolute; right: 2%; top: 2%; min-width: 30%; height: 30%; padding: 0 5%; border-radius: 999px;
+    background: #ff3b30; color: #fff; border: 2vw solid #fff; font: 700 17vw/1 "Segoe UI", sans-serif;
+    align-items: center; justify-content: center; }
+  #n.on { display: flex; }
+  /* Its hotkey, where the game puts its own 1 to 0. */
+  #k { display: none; position: absolute; left: 3%; top: 3%; min-width: 27%; height: 27%; padding: 0 4%; border-radius: 999px;
+    background: #3e3d40; box-shadow: 0 0 0 1.6vw #5a595c; color: #fff; font: 800 15vw/1 "Segoe UI", sans-serif;
+    align-items: center; justify-content: center; pointer-events: none; }
+  #k.on { display: flex; }
+  #k.long { font-size: 11vw; }
+</style>
+</head>
+<body>
+<div id="b" title="SCRP tablet">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="1.5" y="5" width="21" height="14" rx="2.6" fill="#fff"/>
+    <rect x="3.6" y="7" width="15.4" height="10" rx="1" fill="#4b4a4c"/>
+    <circle cx="20.8" cy="12" r=".8" fill="#4b4a4c"/>
+  </svg>
+</div>
+<div id="k"></div>
+<div id="n"></div>
+<script src="tool.js"></script>
+</body>
+</html>

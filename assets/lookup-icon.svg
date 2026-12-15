@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- An ID card: the Lookup button in the game's MDT rail (used as a mask, so only its shape counts). -->
+  <path fill="#000" fill-rule="evenodd" d="M10 11h44a7 7 0 0 1 7 7v28a7 7 0 0 1-7 7H10a7 7 0 0 1-7-7V18a7 7 0 0 1 7-7z
+    M21 20.5a6.5 6.5 0 1 0 0.01 0z
+    M10 44.5c0-6.5 5-10.5 11-10.5s11 4 11 10.5z
+    M37 21h17v5H37z
+    M37 30h17v5H37z
+    M37 39h11v5H37z"/>
+</svg>

@@ -1,0 +1,74 @@
+/* The CAD tab, in the same pieces as the Lookup tab (lookup.css): navy
+   rows, bold blue labels, centred section bars, colour only on words. A
+   status is a word in its colour; a priority is P1 red, P2 amber, P3 green. */
+
+#cad {
+  --u: calc(var(--h) * 0.3);
+  --bg: #152944; --row: #263c54; --row-hi: #2e4763; --hdr: #1e2f43; --dash: #3b5677;
+  --label: #4971a4; --value: #90b1d3; --text: #effcff; --link: #6992b8; --muted: #5f7c9e;
+  --red: #e0435f; --gold: #f5c32c; --orange: #f08a4b; --amber: #e8b54a; --green: #5cc98a; --blue: #7fb4ec;
+  position: absolute; left: 0; right: 0; top: var(--h); bottom: 0; display: grid; grid-template-columns: 40% 1fr;
+  gap: calc(var(--u) * 1); padding: calc(var(--u) * .8); background: var(--bg); color: var(--value);
+  font: 500 var(--u) / 1.3 Montserrat, "Segoe UI", system-ui, sans-serif; user-select: text;
+}
+#cad[hidden] { display: none; }
+#cad button { font: inherit; color: inherit; cursor: pointer; }
+#cad button:disabled { cursor: default; opacity: .45; }
+
+/* My unit: name, then the six statuses as flat buttons. */
+.unit { display: flex; align-items: baseline; justify-content: space-between; gap: calc(var(--u) * .6); background: var(--row);
+  border-radius: calc(var(--u) * .2); padding: calc(var(--u) * .5) calc(var(--u) * .8); }
+.unit .who { color: var(--text); font-size: calc(var(--u) * 1.15); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unit .who small { color: var(--muted); font-size: calc(var(--u) * .8); margin-left: .5em; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--u) * .3); }
+.sbtn { border: 0; border-radius: calc(var(--u) * .2); background: var(--row); padding: calc(var(--u) * .45) calc(var(--u) * .3);
+  font-weight: 600 !important; box-shadow: inset 0 calc(var(--u) * -.18) 0 transparent; }
+.sbtn:hover { background: var(--row-hi); }
+.sbtn.on { background: var(--row-hi); box-shadow: inset 0 calc(var(--u) * -.18) 0 currentColor; }
+
+/* Calls: priority | what and where | who's on it. */
+.clist { display: flex; flex-direction: column; gap: calc(var(--u) * .3); }
+.crow { display: grid; grid-template-columns: calc(var(--u) * 2.2) 1fr auto; column-gap: calc(var(--u) * .6); align-items: center; text-align: left;
+  border: 0; background: var(--row); border-radius: calc(var(--u) * .2); padding: calc(var(--u) * .4) calc(var(--u) * .7);
+  box-shadow: inset calc(var(--u) * .18) 0 0 transparent; }
+.crow:hover { background: var(--row-hi); }
+.crow.sel { background: var(--row-hi); box-shadow: inset calc(var(--u) * .18) 0 0 #efc44b; }
+.crow .p { grid-row: 1 / 3; text-align: center; }
+.crow .t { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crow .s { grid-column: 2; color: var(--muted); font-size: calc(var(--u) * .8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crow .r { grid-column: 3; grid-row: 1 / 3; text-align: right; font-size: calc(var(--u) * .85); color: var(--muted); }
+
+/* The call. */
+.ctitle { color: var(--text); font-size: calc(var(--u) * 1.8); line-height: 1.1; }
+.csub { color: var(--muted); }
+.acts { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * .5); }
+.ghost { border: 0; border-radius: calc(var(--u) * .2); background: var(--row); color: var(--value) !important;
+  padding: calc(var(--u) * .3) calc(var(--u) * .8); font-weight: 600 !important; }
+.ghost:hover { background: var(--row-hi); }
+
+/* Timeline: time | what happened | who. */
+.tl { display: grid; grid-template-columns: calc(var(--u) * 5.6) 1fr auto; gap: calc(var(--u) * .7); align-items: baseline; background: var(--row);
+  border-radius: calc(var(--u) * .2); padding: calc(var(--u) * .4) calc(var(--u) * .7); }
+.tl .d { color: var(--label); font-weight: 700; white-space: nowrap; }
+.tl .t { color: var(--value); overflow-wrap: anywhere; }
+.tl .b { color: var(--muted); font-size: calc(var(--u) * .8); white-space: nowrap; }
+
+/* Writing the log: pick a form, a person, a plate, the charges. */
+.chips { display: flex; flex-wrap: wrap; gap: calc(var(--u) * .3); }
+.chip { border: 0; border-radius: calc(var(--u) * .2); background: var(--row); padding: calc(var(--u) * .35) calc(var(--u) * .7); text-align: left; }
+.chip:hover { background: var(--row-hi); }
+.chip.on { background: #3a5a80; color: var(--text) !important; box-shadow: inset 0 calc(var(--u) * -.15) 0 #efc44b; }
+.chip small { display: block; color: var(--muted); font-size: calc(var(--u) * .75); }
+.chip.on small { color: var(--value); }
+.typed { background: var(--row); border: 0; outline: 0; border-radius: calc(var(--u) * .2); color: var(--text); padding: calc(var(--u) * .35) calc(var(--u) * .7);
+  font: 500 var(--u) Montserrat, sans-serif; min-width: 0; width: calc(var(--u) * 11); }
+.typed::placeholder { color: var(--muted); }
+.chg { display: grid; grid-template-columns: calc(var(--u) * 1.4) 1fr; gap: calc(var(--u) * .5); align-items: start; text-align: left; border: 0;
+  background: var(--row); border-radius: calc(var(--u) * .2); padding: calc(var(--u) * .4) calc(var(--u) * .7); }
+.chg:hover { background: var(--row-hi); }
+.chg .box { color: var(--muted); font-weight: 700; }
+.chg.on .box { color: var(--green); }
+.chg .t { color: var(--value); }
+.chg.on .t { color: var(--text); }
+.chg .s { color: var(--muted); font-size: calc(var(--u) * .8); font-style: italic; }
+.hint { color: var(--muted); font-size: calc(var(--u) * .85); text-align: center; padding: 0 calc(var(--u) * .5); }

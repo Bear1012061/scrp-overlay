@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>SCRP alert</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { background: transparent; overflow: hidden; }
+  #box { margin: 0 4px; border-radius: 10px; background: rgba(11, 20, 34, .96); border: 1px solid var(--line);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .45); overflow: hidden; cursor: default; }
+  #box.alpr { border-color: var(--red); }
+  #box.calls { border-color: #4971a4; }
+  .card { cursor: pointer; }
+  .card + .card { border-top: 1px solid var(--line); }
+  .card:hover { background: rgba(255, 255, 255, .04); }
+  .msg { padding: 14px 16px; font-size: 14px; }
+  .hd { display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: rgba(229, 72, 77, .16); }
+  .tag { font: 700 11px/1 "Segoe UI", sans-serif; letter-spacing: .08em; color: var(--red); white-space: nowrap; }
+  .plate { font: 700 18px/1 Consolas, "Courier New", monospace; letter-spacing: .06em; }
+  /* A call: blue like the game's MDT; a new P1 keeps the red. */
+  .calls .hd { background: rgba(73, 113, 164, .22); }
+  .calls .tag { color: #90b1d3; }
+  .calls .p1 .hd { background: rgba(229, 72, 77, .16); }
+  .calls .p1 .tag { color: var(--red); }
+  .title { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .calls .why { color: #90b1d3; font-weight: 500; margin-left: auto; }
+  .why { font-weight: 600; color: #ffb4b6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; padding: 8px 14px 10px; }
+  .grid span { color: var(--muted); font: 600 11px/18px Consolas, monospace; }
+  .grid b { font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .more { padding: 0 14px 10px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="box"></div>
+<script src="toast.js"></script>
+</body>
+</html>

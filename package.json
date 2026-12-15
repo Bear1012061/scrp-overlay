@@ -1,0 +1,109 @@
+{
+  "name": "scrp-overlay",
+  "productName": "SCRP Overlay",
+  "version": "0.3.0",
+  "private": true,
+  "description": "SCRP Overlay (test pilot): SCRP inside ERLC's MDT and phone, plus the radio",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:win": "node installer/make-bmps.js && electron-builder --win nsis --publish never",
+    "dist:mac": "electron-builder --mac zip --x64 --arm64 --publish never",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never",
+    "release": "node installer/make-release.js && npm run sign:release",
+    "sign:setup": "node installer/sign.js init",
+    "sign:release": "node installer/sign.js sign",
+    "predist:win": "node installer/build-game.js",
+    "prestart": "node installer/build-game.js",
+    "release:win": "node installer/make-release.js --win && npm run sign:release"
+  },
+  "dependencies": {
+    "uiohook-napi": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "jimp": "^1.7.0"
+  },
+  "build": {
+    "appId": "com.scrpmdt.overlay",
+    "productName": "SCRP Overlay",
+    "files": [
+      "main.js",
+      "config.js",
+      "layout.js",
+      "detect.js",
+      "erlc.js",
+      "find.js",
+      "civ.js",
+      "alpr.js",
+      "logfill.js",
+      "calls.js",
+      "keys.js",
+      "notices.js",
+      "updater.js",
+      "update-key.json",
+      "game.js",
+      "preload-ui.js",
+      "preload-radio.js",
+      "preload-watch.js",
+      "ui/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "installer/icon.ico",
+      "artifactName": "SCRP-Overlay-Setup-${version}.exe",
+      "extraResources": [
+        {
+          "from": "installer/build/game.exe",
+          "to": "game.exe"
+        }
+      ]
+    },
+    "mac": {
+      "target": "zip",
+      "icon": "installer/icon-512.png",
+      "category": "public.app-category.utilities",
+      "identity": null,
+      "artifactName": "SCRP-Overlay-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "SCRP Overlay looks at the game screen to know when your MDT or phone is open."
+      }
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "installer/icon-512.png",
+      "category": "Utility",
+      "artifactName": "SCRP-Overlay-${version}-linux-${arch}.${ext}"
+    },
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/uiohook-napi/**"
+    ],
+    "directories": {
+      "buildResources": "installer",
+      "output": "dist"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SCRP Overlay",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "installer/icon.ico",
+      "uninstallerIcon": "installer/icon.ico",
+      "installerSidebar": "installer/build/sidebar.bmp",
+      "uninstallerSidebar": "installer/build/sidebar.bmp",
+      "installerHeader": "installer/build/header.bmp",
+      "include": "installer/installer.nsh"
+    },
+    "publish": null
+  },
+  "author": "SCRP"
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>SCRP MDT</title>
+<link rel="stylesheet" href="lookup.css">
+<link rel="stylesheet" href="cad.css">
+<style>
+  /* Matches the title bar of the game's MDT, so ours reads as one of its
+     pages. --h is the bar's height, gold line included (set from main). */
+  :root { --h: 60px; --shift: 0px; --hole: 0px; --header: #264168; --gold: #b4ad70; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1e2f43; color: #fff;
+    font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
+  header { position: relative; height: var(--h); background: var(--header); border-bottom: calc(var(--h) * 0.15) solid var(--gold); }
+  .back { position: absolute; left: calc(var(--h) * 0.25); top: calc(var(--h) * 0.2); height: calc(var(--h) * 0.5);
+    padding: 0 calc(var(--h) * 0.2); border: 0; border-radius: calc(var(--h) * 0.1); background: #e9c452; color: #13233c;
+    font: 500 calc(var(--h) * 0.31) / 1 "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  .back:hover { background: #f3d36e; }
+  .title { position: absolute; left: 50%; top: 0; height: calc(var(--h) * 0.85); display: flex; align-items: center;
+    transform: translateX(calc(-50% + var(--shift))); max-width: 60%; font-size: calc(var(--h) * 0.46); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; }
+  .title.failed { color: #ffb4b6; cursor: pointer; font-size: calc(var(--h) * 0.32); }
+  .close { position: absolute; right: calc(var(--h) * 0.3); top: 0; height: calc(var(--h) * 0.85); border: 0; background: none;
+    color: #d2243f; font: 700 calc(var(--h) * 0.6) / 1 "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  body.in-game .close { display: none; }   /* the game's own X shows through instead */
+  #hdr { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2147483647; pointer-events: none; mix-blend-mode: multiply; }
+</style>
+</head>
+<body>
+<header>
+  <button class="back" id="back" title="Back. On the first page, back to the game's MDT.">&lt; Back</button>
+  <div class="title" id="title">SCRP MDT</div>
+  <button class="close" id="close" title="Close">X</button>
+</header>
+<!-- The Lookup tab: drawn here in place of the department's site. -->
+<main id="lookup" hidden>
+  <section class="col">
+    <form class="search" id="lkForm" autocomplete="off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <input id="lkQ" required minlength="2" aria-label="Name, username or plate" placeholder="Name, username or plate" spellcheck="false" maxlength="60">
+      <button class="go" type="submit">Run</button>
+      <button class="go" type="submit" id="lkPlate" title="Run a license plate">Plate</button>
+    </form>
+    <div class="recent" id="lkRecent"></div>
+    <div class="bh">Nearby Civilians</div>
+    <div class="nlist scroll" id="lkNear"></div>
+  </section>
+  <section class="col scroll" id="lkOut"></section>
+</main>
+<!-- The CAD tab: my status and the calls, also drawn here. -->
+<main id="cad" hidden>
+  <section class="col scroll" id="cdLeft"></section>
+  <section class="col scroll" id="cdOut"></section>
+</main>
+<script src="hdr.js"></script>
+<script src="mdt.js"></script>
+<script src="lookup.js"></script>
+<script src="cad.js"></script>
+</body>
+</html>

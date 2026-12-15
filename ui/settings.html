@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>SCRP Overlay settings</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 18px 20px 28px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h1 b { color: var(--gold); }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--gold); margin: 0 0 10px; }
+  label.row, .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .row > span:first-child { width: 90px; color: var(--muted); }
+  select, input[type=text], input[type=number] { flex: 1; min-width: 0; background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  input[type=number] { flex: 0 0 70px; }
+  input.key { flex: 0 0 160px; text-align: center; font-family: Consolas, monospace; cursor: pointer; }
+  input.key.recording { border-color: var(--gold); }
+  .btn { padding: 6px 12px; border-radius: 6px; background: var(--line); }
+  .btn:hover { background: #2a3e5c; }
+  .btn.primary { background: var(--gold); color: #1a1405; font-weight: 600; }
+  .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .bad { color: #ff8f92; }
+  .good { color: #7ed99a; }
+  .device { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+  .device .row { flex-wrap: wrap; }
+  .device .status { flex: 1; }
+  .reading { flex: 1; font-family: Consolas, monospace; font-size: 12px; color: var(--muted); }
+  .bar { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; margin: 4px 0 2px; display: none; }
+  .bar.on { display: block; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .25s; }
+  #upText { flex: 1; }
+  ul.notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+  ol { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<h1><b>SCRP</b> Overlay</h1>
+<p class="sub">Your MDT, CivOps phone and radio on top of the game. Test pilot.</p>
+
+<section>
+  <h2>MDT</h2>
+  <label class="row"><span>Department</span><select id="department"></select></label>
+  <label class="row"><input type="checkbox" id="alpr"> Show ALPR hits over the game while the MDT is closed</label>
+  <p class="note" id="alprState"></p>
+  <label class="row"><input type="checkbox" id="callAlerts"> Show a card when I'm put on a call, or a P1 comes in</label>
+  <p class="note" id="callNote">Click it to open the call in the CAD tab. Not while the MDT or the CAD tab is open.</p>
+</section>
+
+<section>
+  <h2>Hotkeys</h2>
+  <div class="row"><span>MDT</span><input class="key" data-panel="mdt" readonly><button class="btn" data-open="mdt">Open</button></div>
+  <div class="row"><span>Phone</span><input class="key" data-panel="phone" readonly><button class="btn" data-open="phone">Open</button></div>
+  <div class="row"><span>Radio</span><input class="key" data-panel="radio" readonly><button class="btn" data-open="radio">Open</button></div>
+  <div class="row"><span>Tablet</span><input class="key" data-panel="tablet" readonly><button class="btn" data-open="tablet">Open</button></div>
+  <p class="note">Click a box, then press the key. Backspace clears it, Esc cancels. F-keys work on their own; anything else needs Ctrl, Alt or Shift so it doesn't fire while you type. The radio's talk key is set in the radio itself.</p>
+  <p class="note bad" id="hotkeyFailures"></p>
+</section>
+
+<section>
+  <h2>Radio</h2>
+  <label class="row"><span>Handheld size</span><select id="radioSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+  <p class="note">For the handheld look (tick it in the radio's KEYS window).</p>
+</section>
+
+<section>
+  <h2>Notifications</h2>
+  <label class="row"><input type="checkbox" id="notify"> Show notifications in the corner of the screen</label>
+  <label class="row"><input type="checkbox" id="quietMdt"> Not while the game's MDT is open</label>
+  <label class="row"><input type="checkbox" id="staffAlerts"> Tell me about new orders and low stock at businesses I work at</label>
+  <p class="note">Orders, tip replies, warrant requests, new citations and your CivOps inbox, once you've signed in on the phone. Pull down from the top of the SCRP phone to see recent ones, including any that came while the MDT was open.</p>
+  <div class="row"><button class="btn" id="noticeTest">Show a test notification</button></div>
+</section>
+
+<section>
+  <h2>Work tablet</h2>
+  <label class="row"><input type="checkbox" id="tabletButton"> Show the tablet's button after the game's tools</label>
+  <p class="note" id="hotbarState"></p>
+  <p class="note">For business staff: orders, the service desk and stock, from CivOps. Give it a hotkey above if you like.</p>
+</section>
+
+<section>
+  <h2>In the game</h2>
+  <label class="row"><input type="checkbox" id="inputHook"> Global radio keys and game button tracking (restart required)</label>
+  <p class="note" id="privacyState"></p>
+  <label class="row"><input type="checkbox" id="autoUpdates"> Check for updates automatically</label>
+  <label class="row"><input type="checkbox" id="follow"> Put SCRP in the game's MDT and phone</label>
+  <p class="note" id="followNote" data-text="Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.">Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.</p>
+  <label class="row" id="autoRow"><input type="checkbox" id="autoPhoneHdr"> Match the in-game phone automatically on Windows</label>
+  <label class="row"><span>Phone brightness</span><input type="range" id="hdrBoost" min="1" max="4" step="0.05" style="flex:1"><b id="hdrBoostValue" style="width:44px;text-align:right"></b></label>
+  <label class="row"><span>MDT brightness</span><input type="range" id="mdtHdrBoost" min="1" max="4" step="0.05" style="flex:1"><b id="mdtHdrBoostValue" style="width:44px;text-align:right"></b></label>
+  <p class="note">1× keeps the original colors. These controls only affect HDR displays. Auto HDR in Roblox is separate. Embedded sites keep their own brightness.</p>
+  <button class="btn" id="phonePreset">Try 2.45× on phone</button> <button class="btn" id="phoneReset">Reset phone to 1×</button>
+  <p class="note">Match score / sensitivity threshold. Green means the score is at or below the threshold. Lower the threshold to reduce false matches.</p>
+  <div class="device" data-device="mdt"></div>
+  <div class="device" data-device="phone"></div>
+  <ol>
+    <li>After updating from 0.2.3 or earlier, line up both devices again to use the new matching areas.</li>
+    <li>In game, open the MDT (any page), or the phone on its home screen.</li>
+    <li>Click Line up and drag the frame until its dashed boxes sit on the game's buttons or apps.</li>
+    <li>Click Save. Look for the SCRP button on the MDT or the SCRP app on the phone.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Updates</h2>
+  <div class="row"><span id="upText">Checking your version…</span><button class="btn" id="upBtn">Check for updates</button></div>
+  <div class="bar" id="upBar"><i></i></div>
+  <ul class="notes" id="upNotes"></ul>
+</section>
+
+<section>
+  <h2>Tester access</h2>
+  <label class="row"><span>Invite link</span><input type="password" autocomplete="off" id="invite"><button class="btn" id="activate" type="button">Apply</button></label>
+  <p class="note" role="status" id="inviteState">Use the private SCRP link once on a new install.</p>
+  <h2>Addresses</h2>
+  <label class="row"><span>Phone</span><input type="text" id="phoneUrl" spellcheck="false"></label>
+  <label class="row"><span>Radio</span><input type="text" id="radioUrl" spellcheck="false"></label>
+  <p class="note">SCRP sites only. Leave these alone unless you're testing.</p>
+</section>
+
+<script src="settings.js"></script>
+</body>
+</html>

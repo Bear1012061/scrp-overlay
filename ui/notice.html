@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>SCRP notifications</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; overflow: hidden; user-select: none;
+    font-family: "Segoe UI", system-ui, sans-serif; }
+  /* Newest at the bottom, nearest the corner; older ones above it. */
+  #stack { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 10px 10px 4px; }
+  /* The phone's own look: a light card like its screens, the app's icon tile. */
+  .n { position: relative; display: flex; gap: 11px; align-items: flex-start; padding: 11px 32px 11px 11px; border-radius: 16px;
+    background: rgba(244, 247, 250, .97); color: #0b2343; box-shadow: 0 6px 22px rgba(0, 0, 0, .35), 0 0 0 1px rgba(11, 35, 67, .08);
+    cursor: pointer; animation: in .22s cubic-bezier(.2, .8, .3, 1); }
+  .n:hover { background: #fff; }
+  .n.out { animation: out .18s ease-in forwards; }
+  @keyframes in { from { transform: translateX(110%); opacity: 0; } }
+  @keyframes out { to { transform: translateX(110%); opacity: 0; } }
+  .tile { flex: none; width: 40px; height: 40px; border-radius: 22%; display: flex; align-items: center; justify-content: center;
+    color: #fff; box-shadow: 0 2px 0 rgba(72, 84, 96, .45); }
+  .tile svg { width: 52%; height: 52%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .txt { min-width: 0; flex: 1; }
+  .hd { display: flex; gap: 6px; font-size: 11px; font-weight: 600; color: #6b7682; letter-spacing: .02em; text-transform: uppercase; }
+  .hd .when { margin-left: auto; text-transform: none; font-weight: 500; }
+  .title { margin-top: 2px; font-size: 14px; font-weight: 700; line-height: 1.25; }
+  .body { margin-top: 2px; font-size: 13px; color: #3b4652; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .acts { display: flex; gap: 6px; margin-top: 7px; font-size: 12.5px; font-weight: 600; }
+  .act { border: 0; border-radius: 999px; padding: 4px 14px; background: #b3261e; color: #fff; font: 600 12.5px "Segoe UI", sans-serif; cursor: pointer; }
+  .act:hover { filter: brightness(1.1); }
+  .act:disabled { opacity: .7; cursor: default; }
+  .done { color: #13824f; }
+  .fail { color: #b3261e; }
+  .x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: none;
+    color: #8a94a0; font: 600 15px/22px "Segoe UI", sans-serif; cursor: pointer; padding: 0; }
+  .x:hover { background: rgba(11, 35, 67, .08); color: #0b2343; }
+</style>
+</head>
+<body>
+<div id="stack"></div>
+<script src="icons.js"></script>
+<script src="notice.js"></script>
+</body>
+</html>

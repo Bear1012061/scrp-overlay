@@ -1,0 +1,168 @@
+'use strict';
+/* Settings for the overlay: which MDT, the hotkeys, where the game's MDT
+   and phone screens are, and what following the game has learned. Saved as JSON in the app's user folder.
+   Everything read back goes through withDefaults, so a hand-edited or old
+   file can't break the app. */
+
+const DEPARTMENTS = [
+  { key: 'test', name: 'Test site (FCSO copy)', mdt: 'https://test.scrpmdt.com/', alpr: true, lookup: true, cad: true },
+  { key: 'fcso', name: "Florence County Sheriff's Office", mdt: 'https://fcso.scrpmdt.com/', alpr: true, lookup: true, cad: true },
+  { key: 'fpd', name: 'Florence Police Department', mdt: 'https://fpd.scrpmdt.com/', alpr: true, lookup: true, cad: true },
+  { key: 'lcpd', name: 'Lake City Police Department', mdt: 'https://lcpd.scrpmdt.com/', alpr: true, lookup: true, cad: true },
+  { key: 'scdps', name: 'SC Department of Public Safety (SCHP)', mdt: 'https://scdps.scrpmdt.com/', alpr: true, lookup: true, cad: true },
+  { key: 'scdnr', name: 'SCDNR', mdt: 'https://scdnr.scrpmdt.com/', alpr: true, lookup: true, cad: true },
+  { key: 'ffd', name: 'Florence Fire Department', mdt: 'https://ffd.scrpmdt.com/', alpr: false },
+  { key: 'slfr', name: 'SLFR', mdt: 'https://slfr.scrpmdt.com/', alpr: false },
+];
+
+const PANELS = ['mdt', 'phone', 'radio', 'tablet'];
+const DEVICES = ['mdt', 'phone'];
+const LANDMARK_NAMES = ['mdtOpen', 'phoneOpen', 'phoneHome', 'hotbar'];
+
+/* The phone's apps. Native ones are drawn by the phone itself from
+   civ.scrpmdt.com's API (ui/phone.js, civ.js), so they open at once; the
+   rest open civ.scrpmdt.com's own page at that screen (its civilian panes,
+   civilian_panes.php), signed in with the same sign-in. {civops} is the
+   phone address in settings. */
+const PHONE_APPS = [
+  { id: 'order', name: 'Order', native: true },
+  { id: 'orders', name: 'My orders', native: true },
+  { id: 'call', name: '911', native: true },
+  { id: 'tips', name: 'Tips', native: true },
+  { id: 'warrants', name: 'Warrants', native: true },
+  { id: 'cases', name: 'Cases', native: true },
+  { id: 'citations', name: 'Citations', native: true },
+  { id: 'vehicles', name: 'Vehicles', native: true },
+  { id: 'firearms', name: 'Firearms', native: true },
+  { id: 'profile', name: 'Profile', native: true },
+  { id: 'civops', name: 'CivOps', url: '{civops}' },
+];
+
+const find = require('./find');
+const { hasToolDigits } = require('./detect');
+
+/* The handheld radio's sizes, by name (layout.js turns them into pixels). */
+const RADIO_SIZES = ['small', 'medium', 'large'];
+
+const DEFAULTS = {
+  department: 'scdps',
+  phoneUrl: 'https://civ.scrpmdt.com/',
+  radioUrl: 'https://test.scrpmdt.com/radio/?app=1',
+  hotkeys: { mdt: 'F7', phone: 'F8', radio: 'F9', tablet: '' },
+  alpr: true,
+  callAlerts: true,   // a card when you're put on a call, or a P1 comes in (police departments)
+  autoUpdates: true,
+  inputHook: true,
+  follow: true,   // put SCRP into the game's MDT and phone once lined up
+  screens: {},    // 'mdt' | 'phone' → the game's device screen, {x, y, width, height}
+  bounds: {},     // 'radio', 'radioHandheld' → where it was left
+  radioStyle: 'classic',   // the radio page's look: 'classic' or 'handheld' (the page reports it)
+  radioSize: 'medium',     // the handheld look's size: 'small', 'medium' or 'large'
+  learned: {},    // landmark → {display, rects, sig, threshold}
+  looks: {},      // 'mdt' | 'phone' → the game's colours on this screen (find.js)
+  autoPhoneHdr: true,
+  mdtHdrBoost: 1,  // independent of the phone, including on upgrade
+  hdrBoost: 2,    // on an HDR screen, the phone is drawn this many times brighter (1 = as other apps)
+  notify: true,       // cards in the corner when something changes
+  staffAlerts: true,  // and when a business you work at gets an order, or runs low on stock
+  quietMdt: true,     // no cards while the game's MDT is open (they still go on the lock screen)
+  lastVersion: '',    // the version that last ran, to show what's new after an update
+  tabletButton: true, // the worker tablet's button beside the game's tools
+  hotbar: null,       // where that button goes: {x, y, d}, found when the phone is lined up
+};
+
+/* Sign-in pages a panel may show besides the SCRP sites themselves. */
+const SIGN_IN_HOSTS = ['discord.com', 'www.roblox.com', 'apis.roblox.com', 'authorize.roblox.com'];
+
+function department(key) {
+  return DEPARTMENTS.find(d => d.key === key) || DEPARTMENTS.find(d => d.key === DEFAULTS.department);
+}
+
+function isScrpUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && (u.hostname === 'scrpmdt.com' || u.hostname.endsWith('.scrpmdt.com'));
+  } catch (e) { return false; }
+}
+
+/** May a panel show this page itself? Anything else opens in the browser. */
+function allowedInPanel(url) {
+  if (isScrpUrl(url)) return true;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && SIGN_IN_HOSTS.includes(u.hostname);
+  } catch (e) { return false; }
+}
+
+/* Electron accelerators: F1-F24, or modifiers plus one key ("Ctrl+Shift+M"). */
+const ACCEL = /^((Ctrl|Control|Alt|Shift|Super|CommandOrControl)\+)*(F([1-9]|1\d|2[0-4])|[A-Z0-9]|Num[0-9]|Insert|Home|End|PageUp|PageDown|Delete|`|-|=|\[|\]|;|'|,|\.|\/|\\)$/;
+function validHotkey(s) {
+  if (typeof s !== 'string' || !ACCEL.test(s)) return false;
+  // A bare letter or number would fire while typing in the game's chat.
+  return /\+/.test(s) || /^(F\d+|Insert|Home|End|PageUp|PageDown|Delete)$/.test(s);
+}
+
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+function cleanBounds(b, min = 200) {
+  if (!b || typeof b !== 'object') return null;
+  const out = { x: num(b.x), y: num(b.y), width: num(b.width), height: num(b.height) };
+  return Object.values(out).every(v => v !== null) && out.width >= min && out.height >= min ? out : null;
+}
+
+function cleanLearned(l) {
+  if (!l || typeof l !== 'object' || !Array.isArray(l.sig) || !l.sig.length || !Array.isArray(l.rects) || !l.rects.length) return null;
+  if (!l.sig.every(v => typeof v === 'number' && v >= 0 && v <= 255)) return null;
+  const rects = l.rects.map(r => ['x', 'y', 'w', 'h'].map(k => (r || {})[k]));
+  if (!rects.every(r => r.every(v => typeof v === 'number' && v >= 0 && v <= 1))) return null;
+  const threshold = typeof l.threshold === 'number' && l.threshold > 0 && l.threshold < 128 ? l.threshold : 18;
+  return {
+    display: l.display == null ? null : String(l.display),
+    rects: rects.map(([x, y, w, h]) => ({ x, y, w, h })), sig: l.sig.slice(), threshold,
+  };
+}
+
+function withDefaults(saved) {
+  const s = saved && typeof saved === 'object' ? saved : {};
+  const out = JSON.parse(JSON.stringify(DEFAULTS));
+  if (DEPARTMENTS.some(d => d.key === s.department)) out.department = s.department;
+  for (const k of ['phoneUrl', 'radioUrl']) if (isScrpUrl(s[k])) out[k] = s[k];
+  for (const k of ['autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
+  const hb = s.hotbar;
+  if (hb && typeof hb === 'object' && [hb.x, hb.y, hb.d].every(v => typeof v === 'number' && Number.isFinite(v)) && hb.d >= 16 && hb.d <= 400) {
+    out.hotbar = { x: Math.round(hb.x), y: Math.round(hb.y), d: Math.round(hb.d) };
+  }
+  const hk = s.hotkeys || {};
+  for (const p of PANELS) if (hk[p] === '' || validHotkey(hk[p])) out.hotkeys[p] = hk[p];
+  for (const d of DEVICES) { const b = cleanBounds((s.screens || {})[d], 100); if (b) out.screens[d] = b; }
+  for (const k of ['radio', 'radioHandheld']) { const b = cleanBounds((s.bounds || {})[k]); if (b) out.bounds[k] = b; }
+  if (s.radioStyle === 'handheld') out.radioStyle = 'handheld';
+  if (RADIO_SIZES.includes(s.radioSize)) out.radioSize = s.radioSize;
+  for (const n of LANDMARK_NAMES) { const l = cleanLearned((s.learned || {})[n]); if (l) out.learned[n] = l; }
+  if (out.learned.hotbar && (!out.hotbar || !hasToolDigits(out.learned.hotbar.sig))) {
+    out.hotbar = null;
+    delete out.learned.hotbar;
+  }
+  for (const d of DEVICES) { const l = find.validLook(d, (s.looks || {})[d]); if (l) out.looks[d] = l; }
+  for (const key of ['hdrBoost', 'mdtHdrBoost']) {
+    const value = s[key];
+    if (typeof value === 'number' && value >= 1 && value <= 4) out[key] = Math.round(value * 20) / 20;
+  }
+  return out;
+}
+
+/** The address a phone app opens (none for the phone's own screens). */
+function phoneAppUrl(id, settings) {
+  const app = PHONE_APPS.find(a => a.id === id);
+  return app && app.url ? app.url.replace('{civops}', settings.phoneUrl) : null;
+}
+
+function brightness(settings, device) {
+  return device === 'mdt' ? settings.mdtHdrBoost : settings.hdrBoost;
+}
+
+module.exports = {
+  brightness,
+  DEPARTMENTS, PANELS, DEVICES, LANDMARK_NAMES, PHONE_APPS, DEFAULTS, RADIO_SIZES,
+  department, isScrpUrl, allowedInPanel, validHotkey, withDefaults, phoneAppUrl,
+};

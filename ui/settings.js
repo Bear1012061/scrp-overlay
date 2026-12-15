@@ -1,0 +1,225 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const NAMES = { mdt: 'MDT', phone: 'Phone', radio: 'Radio', tablet: 'Tablet' };
+const ALPR_STATE = {
+  off: 'Off.',
+  mdt: 'The MDT is open, so it shows hits itself.',
+  signin: 'Sign in to the MDT once (open it with its hotkey) and hits will show here.',
+  idle: "You're not in game, so nothing is scanned.",
+  scan: 'Scanning. Hits pop up at the top of the screen.',
+  disabled: 'ALPR is turned off for your department.',
+  error: "Couldn't reach the MDT. Trying again.",
+};
+let current = null;
+
+function el(tag, attrs, text) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function render(state) {
+  if (!state) return;
+  current = state;
+  const s = state.settings;
+
+  const dept = $('department');
+  if (!dept.options.length) for (const d of state.departments) dept.append(el('option', { value: d.key }, d.name));
+  dept.value = s.department;
+  $('alpr').checked = s.alpr;
+  const hasAlpr = (state.departments.find(d => d.key === s.department) || {}).alpr;
+  $('alpr').disabled = !hasAlpr;
+  $('alprState').textContent = hasAlpr ? (s.alpr ? ALPR_STATE[state.alprState] || '' : '') : 'This department has no ALPR.';
+  const hasCad = (state.departments.find(d => d.key === s.department) || {}).cad;
+  $('callAlerts').checked = s.callAlerts;
+  $('callAlerts').disabled = !hasCad;
+  $('callNote').textContent = hasCad ? 'Click it to open the call in the CAD tab. Not while the MDT or the CAD tab is open.' : 'This department has no CAD tab.';
+  $('radioSize').value = s.radioSize;
+
+  for (const input of document.querySelectorAll('input.key')) {
+    if (!input.classList.contains('recording')) input.value = s.hotkeys[input.dataset.panel] || 'None';
+  }
+  for (const b of document.querySelectorAll('[data-open]')) b.textContent = state.open[b.dataset.open] ? 'Close' : 'Open';
+  $('hotkeyFailures').textContent = state.hotkeyFailures.length
+    ? "Couldn't use the hotkey for " + state.hotkeyFailures.map(n => NAMES[n]).join(' and ') + '. Another app has it, or two panels share it.'
+    : '';
+
+  const capture = state.lining ? 'Calibration' : !s.follow || state.watch === 'off' ? 'Off' : state.windows ? ({paused:'Waiting for Roblox', unavailable:'Roblox capture unavailable', ok:'Roblox window only'}[state.watch] || 'Starting') : state.watch === 'failed' ? 'Snapshots' : 'Display stream';
+  $('privacyState').textContent = 'Capture · ' + capture + '  /  Global input · ' + (state.hookRunning ? 'On' : 'Off');
+  $('autoRow').style.display = state.windows ? '' : 'none';
+  $('autoPhoneHdr').checked = !!s.autoPhoneHdr;
+  $('follow').checked = s.follow;
+  $('follow').disabled = !state.canFollow;
+  $('followNote').textContent = state.windows ? 'Windows captures only the Roblox Player window. Switching to another app pauses matching. Keep Roblox visible during lineup.' : state.canFollow ? $('followNote').dataset.text : "Not on Linux: it can't keep its windows out of screen captures, which is how it sees the game under them. The MDT, phone, radio and tablet open as their own windows instead.";
+  for (const id of ['autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton']) $(id).checked = s[id];
+  $('quietMdt').disabled = !s.notify;
+  $('hotbarState').textContent = !s.screens.phone ? "Line up the phone below first; that also finds the game's tools."
+    : s.hotbar ? (state.seen.hotbar ? "Found the game's tools. They're showing now." : "Found the game's tools. They're hidden right now.")
+    : "Couldn't find the game's tools when the phone was lined up. Line it up again with the tool bar showing at the bottom.";
+  for (const id of ['hdrBoost', 'mdtHdrBoost']) {
+    if (document.activeElement !== $(id)) $(id).value = s[id];
+    $(id + 'Value').textContent = (id === 'hdrBoost' && state.windows && s.autoPhoneHdr && s.follow ? state.autoWhite : s[id]) + '×';
+  }
+  for (const box of document.querySelectorAll('[data-device]')) renderDevice(box, state);
+
+  for (const id of ['phoneUrl', 'radioUrl']) if (document.activeElement !== $(id)) $(id).value = s[id];
+}
+
+const LANDMARKS = {
+  mdt: [['mdtOpen', 'MDT open']],
+  phone: [['phoneOpen', 'Phone open'], ['phoneHome', 'Home screen'], ['hotbar', 'Tool bar']],
+};
+
+function scoreText(label, score, threshold) {
+  return label + (score == null ? ' · no reading' : ' · ' + score.toFixed(1) + ' / ' + threshold);
+}
+
+function renderDevice(box, state) {
+  const name = box.dataset.device, s = state.settings, lined = s.screens[name];
+  let status = 'Not lined up yet.';
+  if (state.lining === name) status = 'Lining up…';
+  else if (lined) {
+    const open = name === 'mdt' ? state.seen.mdtOpen : state.seen.phoneOpen;
+    status = !s.follow ? 'Lined up.' : open ? `Lined up. The game's ${NAMES[name]} is open.` : `Lined up. The game's ${NAMES[name]} is closed.`;
+  }
+  // Changes to live scores should never replace the control being edited.
+  const fields = LANDMARKS[name].filter(([lm]) => s.learned[lm]);
+  const structure = JSON.stringify([lined, fields]);
+  if (box.dataset.structure === structure) {
+    box.querySelector('.status').textContent = status;
+    for (const [lm, label] of fields) {
+      const input = box.querySelector('[data-landmark="' + lm + '"]');
+      const reading = input.previousElementSibling;
+      const d = state.diff[lm], threshold = s.learned[lm].threshold;
+      reading.textContent = scoreText(label, d, threshold);
+      reading.classList.toggle('good', d != null && d <= threshold);
+      if (document.activeElement !== input) input.value = threshold;
+    }
+    return;
+  }
+  box.dataset.structure = structure;
+  box.replaceChildren();
+  const row = el('div', { class: 'row' });
+  row.append(el('span', {}, NAMES[name]));
+  row.append(el('span', { class: 'status' }, status));
+  const lineUp = el('button', { class: 'btn primary' }, lined ? 'Line up again' : 'Line up');
+  lineUp.addEventListener('click', () => window.overlay.lineUp(name).then(render));
+  row.append(lineUp);
+  if (lined) {
+    const forget = el('button', { class: 'btn' }, 'Forget');
+    forget.addEventListener('click', () => window.overlay.forget(name).then(render));
+    row.append(forget);
+  }
+  box.append(row);
+
+  /* The readings behind "open": lower is closer to what was learned. */
+  for (const [lm, label] of fields) {
+    const l = s.learned[lm];
+    const d = state.diff[lm];
+    const r = el('div', { class: 'row' });
+    r.append(el('span', {}, ''));
+    const reading = el('span', { class: 'reading' }, scoreText(label, d, l.threshold));
+    if (d != null && d <= l.threshold) reading.classList.add('good');
+    const t = el('input', { type: 'number', min: '1', max: '127', step: '1', title: 'How close a match counts' });
+    t.dataset.landmark = lm;
+    t.setAttribute('aria-label', label + ' threshold');
+    t.value = l.threshold;
+    t.addEventListener('change', () => {
+      if (!t.value || !t.validity.valid) { t.value = current.settings.learned[lm].threshold; return; }
+      window.overlay.threshold(lm, t.value).then(render);
+    });
+    r.append(reading, t);
+    box.append(r);
+  }
+}
+
+$('autoPhoneHdr').onchange = e => save({ autoPhoneHdr: e.target.checked });
+$('activate').onclick = async () => {
+  const link = $('invite').value.trim();
+  $('invite').value = '';
+  $('inviteState').textContent = await window.overlay.invite(link) ? 'Access confirmed. Restart SCRP Overlay.' : 'Check your SCRP invite link.';
+};
+const save = next => window.overlay.save(next).then(render);
+$('phonePreset').onclick = () => save({ autoPhoneHdr: false, hdrBoost: 2.45 });
+$('phoneReset').onclick = () => save({ autoPhoneHdr: false, hdrBoost: 1 });
+const hdrDisplay = matchMedia('(dynamic-range: high)');
+function hdrControls() {
+  for (const id of ['phonePreset', 'phoneReset', 'hdrBoost', 'mdtHdrBoost']) $(id).disabled = !hdrDisplay.matches;
+}
+hdrDisplay.addEventListener('change', hdrControls);
+hdrControls();
+
+$('department').addEventListener('change', e => save({ department: e.target.value }));
+$('alpr').addEventListener('change', e => save({ alpr: e.target.checked }));
+$('callAlerts').addEventListener('change', e => save({ callAlerts: e.target.checked }));
+$('radioSize').addEventListener('change', e => save({ radioSize: e.target.value }));
+$('follow').addEventListener('change', e => save({ follow: e.target.checked }));
+for (const id of ['autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton']) $(id).addEventListener('change', e => save({ [id]: e.target.checked }));
+$('noticeTest').addEventListener('click', () => window.overlay.noticeTest());
+for (const id of ['hdrBoost', 'mdtHdrBoost']) {
+  $(id).addEventListener('input', e => save({ ...(id === 'hdrBoost' ? {autoPhoneHdr:false} : {}), [id]: Number(e.target.value) }));
+}
+for (const id of ['phoneUrl', 'radioUrl']) $(id).addEventListener('change', e => save({ [id]: e.target.value.trim() }));
+for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click', () => window.overlay.openPanel(b.dataset.open));
+
+/* Hotkey boxes: the app's own hotkeys are paused while one is being set,
+   or pressing F7 here would open the MDT instead of being recorded. */
+function accelerator(e) {
+  let key = e.key;
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return null;
+  if (/^F([1-9]|1\d|2[0-4])$/.test(key)) { /* as is */ }
+  else if (/^[a-z0-9]$/i.test(key)) key = key.toUpperCase();
+  else if (['Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Delete'].includes(key)) { /* as is */ }
+  else return null;
+  const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+  return mods.concat(key).join('+');
+}
+
+for (const input of document.querySelectorAll('input.key')) {
+  input.addEventListener('focus', () => { input.classList.add('recording'); input.value = 'Press a key…'; window.overlay.pauseHotkeys(true); });
+  input.addEventListener('blur', () => { input.classList.remove('recording'); window.overlay.pauseHotkeys(false); render(current); });
+  input.addEventListener('keydown', e => {
+    e.preventDefault();
+    if (e.key === 'Escape') { input.blur(); return; }
+    const panel = input.dataset.panel;
+    const value = e.key === 'Backspace' ? '' : accelerator(e);
+    if (value === null) return;
+    input.classList.remove('recording');
+    save({ hotkeys: Object.assign({}, current.settings.hotkeys, { [panel]: value }) }).then(() => input.blur());
+  });
+}
+
+window.overlay.onState(render);
+window.overlay.state().then(render);
+
+/* ── Updates ── */
+let up = null;
+function renderUpdate(u) {
+  up = u;
+  const btn = $('upBtn'), text = $('upText'), bar = $('upBar'), latest = u.latest || {};
+  const say = {
+    idle: `You have version ${u.current}.`,
+    checking: 'Checking for updates…',
+    current: `You're up to date (version ${u.current}).`,
+    available: `Version ${latest.version} is ready. You have ${u.current}.`,
+    downloading: `Downloading version ${latest.version}… ${Math.round((u.progress || 0) * 100)}%`,
+    installing: 'Installing. SCRP Overlay closes and opens again on its own.',
+    error: { signature: 'Update blocked. The release signature is missing or invalid.', check: "Couldn't check for updates. Try again in a bit.", download: "The download didn't finish. Try again.", checksum: "The download didn't come through right. Try again." }[u.error] || 'Something went wrong. Try again.',
+  };
+  text.textContent = say[u.state] || say.idle;
+  text.className = u.state === 'available' ? 'good' : u.state === 'error' ? 'bad' : '';
+  btn.textContent = u.state === 'available' ? (u.canInstall ? 'Update now' : 'Download') : u.state === 'current' ? 'Check again' : u.state === 'error' ? 'Try again' : 'Check for updates';
+  btn.className = 'btn' + (u.state === 'available' ? ' primary' : '');
+  btn.disabled = ['checking', 'downloading', 'installing'].includes(u.state);
+  bar.classList.toggle('on', u.state === 'downloading' || u.state === 'installing');
+  bar.firstElementChild.style.width = Math.round((u.progress || 0) * 100) + '%';
+  const notes = $('upNotes');
+  notes.replaceChildren(...(u.state === 'available' ? (latest.notes || []) : []).map(n => { const li = document.createElement('li'); li.textContent = n; return li; }));
+}
+$('upBtn').addEventListener('click', () => {
+  if (up && up.state === 'available') window.overlay.updateInstall();
+  else window.overlay.updateCheck().then(u => { if (u) renderUpdate(u); });
+});
+window.overlay.onUpdate(renderUpdate);
+window.overlay.updateState().then(u => { if (u) renderUpdate(u); });

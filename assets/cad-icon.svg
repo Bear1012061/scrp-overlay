@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A call board: the CAD button in the game's MDT rail (used as a mask, so only its shape counts). -->
+  <path fill="#000" fill-rule="evenodd" d="M10 9h44a7 7 0 0 1 7 7v32a7 7 0 0 1-7 7H10a7 7 0 0 1-7-7V16a7 7 0 0 1 7-7z
+    M12 18h8v8h-8z M25 19.5h27v5H25z
+    M12 29h8v8h-8z M25 30.5h27v5H25z
+    M12 40h8v8h-8z M25 41.5h18v5H25z"/>
+</svg>

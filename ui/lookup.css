@@ -1,0 +1,125 @@
+/* The Lookup tab, drawn like the game's own Search Records page: flat navy
+   rows, a bold blue label with the value centred beside it, centred
+   section bars, link-blue lists with [xN] counts, and a red WANTED with
+   gold stars. Colour is only ever the colour of a word. Sizes follow the
+   MDT's title bar height (--h), so it scales with the game's MDT. */
+
+@font-face { font-family: 'Montserrat'; font-weight: 500; src: url(../assets/fonts/montserrat-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Montserrat'; font-weight: 600; src: url(../assets/fonts/montserrat-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Montserrat'; font-weight: 700; src: url(../assets/fonts/montserrat-latin-700-normal.woff2) format('woff2'); }
+
+#lookup {
+  --u: calc(var(--h) * 0.3);                 /* one text size; about 18px on a full-size MDT */
+  --bg: #152944; --row: #263c54; --row-hi: #2e4763; --hdr: #1e2f43; --dash: #3b5677;
+  --label: #4971a4; --value: #90b1d3; --text: #effcff; --link: #6992b8; --muted: #5f7c9e;
+  --red: #e0435f; --gold: #f5c32c; --orange: #f08a4b; --amber: #e8b54a; --green: #5cc98a; --blue: #7fb4ec;
+  position: absolute; left: 0; right: 0; top: var(--h); bottom: 0; display: grid; grid-template-columns: 40% 1fr;
+  gap: calc(var(--u) * 1); padding: calc(var(--u) * .8); background: var(--bg); color: var(--value);
+  font: 500 var(--u) / 1.3 Montserrat, "Segoe UI", system-ui, sans-serif; user-select: text;
+}
+#lookup[hidden] { display: none; }
+#lookup button { font: inherit; color: inherit; cursor: pointer; }
+.col { min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * .4); }
+.scroll { overflow-y: auto; min-height: 0; padding-right: calc(var(--u) * .3); }
+.scroll > * { flex-shrink: 0; }   /* lists scroll; their rows never squash */
+.scroll::-webkit-scrollbar { width: calc(var(--u) * .3); }
+.scroll::-webkit-scrollbar-thumb { background: #2f4a6c; border-radius: 99px; }
+
+/* Words that mean something: the only colour on the page. */
+.red { color: var(--red) !important; } .amber { color: var(--amber) !important; } .orange { color: var(--orange) !important; }
+.green { color: var(--green) !important; } .blue { color: var(--blue) !important; } .gold { color: var(--gold) !important; }
+.w { font-weight: 700; letter-spacing: .02em; }
+
+/* The search row, like the game's "@ name" row. */
+.search { display: flex; align-items: center; gap: calc(var(--u) * .5); background: var(--row); border-radius: calc(var(--u) * .2);
+  padding: calc(var(--u) * .3) calc(var(--u) * .3) calc(var(--u) * .3) calc(var(--u) * .7); }
+.search svg { width: calc(var(--u) * 1.25); height: calc(var(--u) * 1.25); color: var(--label); flex: none; }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font: 500 calc(var(--u) * 1.1) Montserrat, sans-serif; }
+.search input::placeholder { color: var(--muted); }
+.go { border: 0; border-radius: calc(var(--u) * .2); background: #efc44b; color: #13233c !important; font-weight: 600 !important;
+  padding: calc(var(--u) * .3) calc(var(--u) * .8); }
+.go:hover { background: #f5d36d; }
+.recent { display: flex; flex-wrap: wrap; align-items: baseline; gap: calc(var(--u) * .2) calc(var(--u) * .8); min-height: calc(var(--u) * 1.4);
+  padding: 0 calc(var(--u) * .3); font-size: calc(var(--u) * .85); }
+.recent:empty { min-height: 0; }
+.recent span { color: var(--muted); }
+.recent button { border: 0; background: none; padding: 0; color: var(--link) !important; }
+.recent button:hover { color: var(--value) !important; }
+
+/* Section bars, like the game's "Recent Crimes". */
+.bh { background: var(--hdr); border-radius: calc(var(--u) * .25); padding: calc(var(--u) * .45) calc(var(--u) * .8); color: var(--text);
+  font-size: calc(var(--u) * 1.15); text-align: center; }
+.sec { display: flex; flex-direction: column; gap: calc(var(--u) * .3); }
+
+/* Nearby civilians: a plain list of rows. */
+.nlist { display: flex; flex-direction: column; gap: calc(var(--u) * .3); }
+.nrow { display: grid; grid-template-columns: calc(var(--u) * 1.2) 1fr auto; column-gap: calc(var(--u) * .6); align-items: center; text-align: left;
+  border: 0; background: var(--row); border-radius: calc(var(--u) * .2); padding: calc(var(--u) * .4) calc(var(--u) * .7); }
+.nrow:hover { background: var(--row-hi); }
+.nkey { grid-row: 1 / 3; color: var(--label); font-weight: 700; text-align: center; }
+.nrow .who { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nrow .where { grid-column: 2; color: var(--muted); font-size: calc(var(--u) * .8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nrow .right { grid-column: 3; grid-row: 1 / 3; text-align: right; line-height: 1.35; }
+.nrow .dist { color: var(--value); }
+.nrow .flags { font-size: calc(var(--u) * .8); }
+.flags .w + .w { margin-left: .6em; }
+
+/* Plates: bold letters you can click to run. */
+.plate { border: 0; background: none; padding: 0; color: var(--text) !important; font-weight: 700 !important; letter-spacing: .06em; }
+.plate:hover { text-decoration: underline; }
+.plate.big { font-size: calc(var(--u) * 2) !important; letter-spacing: .1em; }
+
+/* Messages in place of a list or a result. */
+.msg { padding: calc(var(--u) * 1.6) calc(var(--u)); text-align: center; color: var(--muted); }
+.msg b { display: block; color: var(--text); font-weight: 500; font-size: calc(var(--u) * 1.1); margin-bottom: .35em; }
+.msg p { margin: .5em 0 0; }
+.msg .go { margin-top: calc(var(--u) * .8); }
+.spin { width: calc(var(--u) * 1.5); height: calc(var(--u) * 1.5); margin: 0 auto calc(var(--u) * .6); border-radius: 50%;
+  border: 3px solid var(--row); border-top-color: #efc44b; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* The result, right. */
+.out { display: flex; flex-direction: column; gap: calc(var(--u) * .8); }
+.hero { text-align: center; display: flex; flex-direction: column; align-items: stretch; gap: calc(var(--u) * .25); }
+.status { font: 500 calc(var(--u) * 1.8) / 1.1 Montserrat, sans-serif; letter-spacing: .02em; color: var(--value); }
+.stars { color: var(--gold); font-size: calc(var(--u) * 1.8); line-height: 1; letter-spacing: .04em; }
+.stars i { font-style: normal; color: #2c4361; }
+.at { display: grid; grid-template-columns: calc(var(--u) * 2.4) 1fr calc(var(--u) * 2.4); align-items: center; background: var(--row);
+  border-radius: calc(var(--u) * .2); padding: calc(var(--u) * .4) calc(var(--u) * .6); margin-top: calc(var(--u) * .3); color: var(--value); font-size: calc(var(--u) * 1.25); }
+.at > span { color: var(--label); font-weight: 600; font-size: calc(var(--u) * 1.5); line-height: 1; }
+
+/* The game's information rows: a bold blue label, the value centred. */
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * .3); }
+.f { display: grid; grid-template-columns: calc(var(--u) * 4.6) 1fr; align-items: center; background: var(--row); border-radius: calc(var(--u) * .2);
+  padding: calc(var(--u) * .45) calc(var(--u) * .7); min-height: calc(var(--u) * 2.3); }
+.f.wide { grid-column: 1 / -1; }
+.f > span { color: var(--label); font-weight: 700; font-size: calc(var(--u) * 1.05); text-transform: uppercase; }
+.f > div { color: var(--value); text-align: center; overflow-wrap: anywhere; }
+.f > div .sub { color: var(--muted); }
+.cut { height: 0; border-top: 2px dashed var(--dash); margin: calc(var(--u) * .2) calc(var(--u) * .4); grid-column: 1 / -1; }
+
+/* Lists: vehicles, warrants, arrests, citations, reports. */
+.lrow { display: grid; grid-template-columns: calc(var(--u) * 5.6) 1fr auto; gap: calc(var(--u) * .7); align-items: center; background: var(--row);
+  border-radius: calc(var(--u) * .2); padding: calc(var(--u) * .45) calc(var(--u) * .7); }
+.lrow .d { color: var(--label); font-weight: 700; }
+.lrow .t { color: var(--value); }
+.lrow .s { color: var(--muted); font-size: calc(var(--u) * .8); }
+.lrow .r { text-align: right; color: var(--muted); font-size: calc(var(--u) * .85); white-space: nowrap; }
+.lrow .r .w { font-size: calc(var(--u) * .95); }
+
+/* The game's Recent Crimes list: link blue, with [xN]. */
+.crimes { display: flex; flex-direction: column; gap: calc(var(--u) * .15); padding: 0 calc(var(--u) * .2); }
+.crimes div { color: var(--link); font-size: calc(var(--u) * 1.15); }
+.crimes div b { color: var(--value); font-weight: 500; margin-left: .25em; }
+.none { text-align: center; color: var(--muted); padding: calc(var(--u) * .3); }
+.more { border: 0; background: none; color: var(--link) !important; padding: calc(var(--u) * .15) calc(var(--u) * .3); align-self: center; }
+.more:hover { color: var(--value) !important; }
+
+.also { text-align: center; color: var(--muted); font-size: calc(var(--u) * .9); }
+.also button { margin-left: .7em; }
+.link { border: 0; background: none; padding: 0; color: var(--link) !important; }
+.link:hover { text-decoration: underline; }
+
+#lookup .vehicle { width: 100%; text-align: left; }
+#lookup .vehicle:hover, #lookup .vehicle:focus-visible { background: var(--row-hi); }
+.vehicle .s { display: block; }

@@ -1,0 +1,112 @@
+[
+  {
+    "version": "0.3.0",
+    "date": "2026-12-15",
+    "notes": [
+      "Verify signed updates before downloading and check each installer against its signed hash.",
+      "Follow Roblox on Windows and pause when you switch apps.",
+      "Add automatic phone brightness on HDR displays with a manual override."
+    ]
+  },
+  {
+    "version": "0.2.10",
+    "date": "2026-12-15",
+    "notes": [
+      "Ignore stale readings after a phone drag or display change.",
+      "Keep sensitivity controls focused while readings update.",
+      "Keep plate searches separate in history and add a Clear button."
+    ]
+  },
+  {
+    "version": "0.2.9",
+    "date": "2026-12-15",
+    "notes": [
+      "Keep the phone open over Home, follow bezel drags and pull down or tap for notifications.",
+      "Apply phone HDR brightness to the launcher as well as the phone screen.",
+      "Run plates and open registration details from vehicle rows in Lookup.",
+      "Add privacy controls and improve Windows setup at high display scaling."
+    ]
+  },
+  {
+    "version": "0.2.8",
+    "date": "2026-12-15",
+    "notes": [
+      "Fixed the white corners inside the tablet notification screen.",
+      "Improved detection over dark pavement and retry missing tablet button calibration."
+    ]
+  },
+  {
+    "version": "0.2.7",
+    "date": "2026-12-15",
+    "notes": [
+      "Phone and MDT brightness are now separate. Your phone keeps its setting and the MDT starts at 1×.",
+      "Adjusted the MDT tabs, header and phone home screen colors to match the game."
+    ]
+  },
+  {
+    "version": "0.2.6",
+    "date": "2026-12-15",
+    "notes": [
+      "The tablet button recalibrates older placements when the game toolbar appears.",
+      "Pull down from the tablet status bar for notifications. Tap a work alert to open its business.",
+      "Updated the tablet bezel, camera and transparent corners."
+    ]
+  },
+  {
+    "version": "0.2.5",
+    "date": "2026-12-15",
+    "notes": [
+      "Line up the phone again with all game tools visible to place the work tablet after the last tool."
+    ]
+  },
+  {
+    "version": "0.2.4",
+    "date": "2026-12-15",
+    "notes": [
+      "Line up the MDT and phone again in Settings for improved detection across departments.",
+      "Restored MDT tab colors and extended the HDR brightness slider to MDT controls.",
+      "Click phone alerts to dismiss them. Pull down on the SCRP phone to open them from history."
+    ]
+  },
+  {
+    "version": "0.2.3",
+    "date": "2026-12-15",
+    "notes": [
+      "Update now button right on the card when a new version is out",
+      "The Mac and Linux versions update themselves too"
+    ]
+  },
+  {
+    "version": "0.2.2",
+    "date": "2026-12-15",
+    "notes": [
+      "A setup guide on first open: pick your department, sign in, line up the MDT and phone",
+      "Setup guide in the tray menu, to run it again any time",
+      "New installer photos",
+      "The Lookup tab's nearby list refreshes in step with the game"
+    ]
+  },
+  {
+    "version": "0.2.1",
+    "date": "2026-12-15",
+    "notes": [
+      "Mac and Linux versions",
+      "Lookup tab in the game's MDT: run people and plates",
+      "CAD tab in the game's MDT: your status, active calls, attach and detach",
+      "A card when you're attached to a call or a new priority 1 comes in",
+      "Status light and unseen calls count on the CAD button",
+      "Clicking a plate reader card runs the plate in Lookup",
+      "Handheld radio look, with a size setting"
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-12-14",
+    "notes": [
+      "Installs and updates itself from Settings › Updates",
+      "A work tablet for orders, the service desk and stock",
+      "Notifications in the corner, with Accept on new orders",
+      "Pull down on the SCRP phone for recent notifications"
+    ]
+  }
+]

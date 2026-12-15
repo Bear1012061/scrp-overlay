@@ -1,0 +1,2023 @@
+'use strict';
+/* SCRP Overlay (test pilot).
+
+   SCRP inside the game's own MDT and phone. Once the player has lined them
+   up (Settings), an SCRP button sits in the free slot of the game's MDT
+   rail and an SCRP app in the free slot of its phone. Clicking one opens
+   ours inside the game's screen; clicking the game's own buttons (rail,
+   X, the phone's home button) hands back to the game. Hotkeys open them
+   too, and the radio. ALPR hits pop up while the MDT is closed.
+
+   Nothing here reads or changes Roblox. The panels are ordinary windows
+   kept on top. Following the game means small screenshots (detect.js) and
+   watching where the mouse clicks, through the same global hook that gives
+   the radio its talk keys (tools/radio-desktop). Nothing is injected. */
+
+const {
+  app, BrowserWindow, WebContentsView, Menu, Tray, desktopCapturer,
+  globalShortcut, ipcMain, nativeImage, screen, session, shell, webContents,
+} = require('electron');
+const path = require('path');
+const fs = require('fs');
+const config = require('./config');
+const layout = require('./layout');
+const detect = require('./detect');
+const erlc = require('./erlc');
+const find = require('./find');
+const { createCiv } = require('./civ');
+const alpr = require('./alpr');
+const calls = require('./calls');
+const logfill = require('./logfill');
+const { bindingsMatcher } = require('./keys');
+const notices = require('./notices');
+const updater = require('./updater');
+const { spawn } = require('child_process');
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+const TITLES = { mdt: 'MDT', phone: 'Phone', radio: 'Radio', tablet: 'Tablet' };
+/* Putting SCRP inside the game's MDT and phone needs our windows left out of
+   screen captures (setContentProtection), so the app can see the game under
+   them. Windows and macOS can; Linux can't, so there the panels open as
+   their own windows. */
+const testEnv = key => app.isPackaged ? undefined : process.env[key];
+const CAN_FOLLOW = process.platform === 'win32' || process.platform === 'darwin' || testEnv('SCRP_OVERLAY_TEST_FOLLOW') === '1';   // the env is for tests
+const ICON = path.join(__dirname, 'assets', 'icon.png');
+const UI = f => path.join(__dirname, 'ui', f);
+const CAPTURE = { width: 960, height: 540 };
+/* On macOS following the game runs in ui/watch.html, from a live stream of
+   the screen. If that can't start, screenshots are taken instead: every
+   50 ms for 3 s after a key or click (1 and 4 open the game's phone and MDT),
+   otherwise every 250 ms. */
+const FOLLOW_FAST_MS = 50, FOLLOW_IDLE_MS = 250, FOLLOW_FAST_FOR = 3000;
+const PHONE_APP_BAR = 0.075;   // the bar over a phone app, as a fraction of the phone screen's height
+const LANDMARKS_OF = { mdt: ['mdtOpen'], phone: ['phoneOpen', 'phoneHome'] };
+// Require two hits to open and tolerate two transient misses.
+const newLatch = name => name === 'hotbar' ? new detect.Latch(2, 1) : new detect.Latch(3, 2);
+/* The MDT login pages draw a tablet frame of their own (.outer-frame and
+   .inner-frame, the same on every department's index.htm). Inside the
+   game's MDT that's a frame in a frame, so in the panel only it goes; the
+   websites keep it. */
+const MDT_IN_PANEL_CSS = `
+  .outer-frame { clip-path: none !important; background: var(--container-dark) !important; }
+  .outer-frame::before { display: none !important; }
+  .inner-frame { width: 100% !important; height: 100% !important; border-top: 0 !important; border-bottom: 0 !important; }
+`;
+
+let settings, quitting = false, tray = null, settingsWin = null, toastWin = null, toastTimer = null;
+let hotkeyFailures = [], alprState = 'off', lining = null;
+const devices = {};       // 'mdt' | 'phone' → {win, view, inGame}
+const tabs = {};          // 'mdt' | 'lookup' | 'cad' | 'phone' → our buttons inside the game's UI
+let radioWin = null, frameWin = null;
+const latches = Object.fromEntries(config.LANDMARK_NAMES.map(n => [n, newLatch(n)]));
+const diff = {};          // last reading per landmark, shown in settings
+const alerter = new alpr.Alerter();
+const callWatch = new calls.CallWatch();
+
+/* ── Settings ────────────────────────────────────────────────── */
+const file = name => path.join(app.getPath('userData'), name);
+function readJson(name) { try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch (e) { return null; } }
+function writeJson(name, data) { try { fs.writeFileSync(file(name), JSON.stringify(data, null, 1)); } catch (e) { /* read-only */ } }
+const save = () => writeJson('overlay.json', settings);
+
+const primary = () => screen.getPrimaryDisplay().bounds;
+let movedPhone = null, phoneDrag = null;
+const screenOf = device => (device === 'phone' && movedPhone?.screen) || settings.screens[device] || erlc.defaultScreen(device, primary());
+const inGame = device => !!(settings.follow && settings.screens[device] && latches[device === 'mdt' ? 'mdtOpen' : 'phoneOpen'].open);
+const fromUi = e => { try { return new URL(e.senderFrame.url).protocol === 'file:'; } catch (x) { return false; } };
+const alive = w => !!(w && !w.isDestroyed());
+
+/* ── Site pages: what they may open and use ──────────────────── */
+/* For trying the phone against a local copy of civ.scrpmdt.com only: its
+   address, and the page that signs a test person in there. */
+const TEST_CIV = testEnv('SCRP_OVERLAY_CIV_BASE') || '';
+const TEST_SIGN_IN = testEnv('SCRP_OVERLAY_SIGN_IN') || '';
+const inPanel = url => config.allowedInPanel(url) || (!!TEST_CIV && String(url).startsWith(TEST_CIV));
+
+function guard(wc) {
+  wc.on('will-navigate', (e, url) => {
+    if (!inPanel(url)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); }
+  });
+  /* SCRP pop-outs (the ALPR pop-out, report windows) open as small windows of
+     their own, kept on top; anything else goes to the browser. */
+  wc.setWindowOpenHandler(({ url }) => {
+    if (inPanel(url)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { alwaysOnTop: true, autoHideMenuBar: true, icon: ICON,
+        webPreferences: { contextIsolation: true, sandbox: true } } };
+    }
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  wc.on('did-create-window', child => { child.setAlwaysOnTop(true, 'screen-saver'); guard(child.webContents); });
+}
+
+/* Microphone (radio, 911 calls) and notifications, for SCRP sites only. */
+function permissions() {
+  function audioAllowed(wc, url) {
+    if (!wc || wc.isDestroyed()) return false;
+    try {
+      const origin = new URL(url).origin;
+      if (origin !== new URL(wc.getURL()).origin) return false;
+      if (wc === radioPage()) return origin === new URL(settings.radioUrl).origin;
+      return wc === devices.phone?.view.webContents && devices.phone.app === 'web:#call' &&
+        origin === new URL(settings.phoneUrl).origin;
+    } catch { return false; }
+  }
+  const allowed = ['media', 'notifications', 'clipboard-sanitized-write'];
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const url = details.requestingUrl || wc?.getURL();
+    const audioOnly = details.mediaTypes?.length && details.mediaTypes.every(t => t === 'audio');
+    cb(config.isScrpUrl(url) && allowed.includes(permission) && (permission !== 'media' || (audioOnly && details.isMainFrame !== false && audioAllowed(wc, url))));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => config.isScrpUrl(origin) && allowed.includes(permission) &&
+    (permission !== 'media' || (details?.mediaType !== 'video' && audioAllowed(wc, origin))));
+}
+
+function onTop(win) {
+  win.setAlwaysOnTop(true, 'screen-saver');   // above full-screen games
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+}
+
+/* ── The MDT and phone ───────────────────────────────────────── */
+function makeDevice(name) {
+  const win = new BrowserWindow({
+    ...screenOf(name), frame: false, show: false, resizable: false, skipTaskbar: true, icon: ICON,
+    thickFrame: false, hasShadow: false,   // no Windows 11 border, rounded corners or shadow
+    title: 'SCRP ' + TITLES[name], backgroundColor: name === 'mdt' ? '#13233c' : '#e8eef1',
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  onTop(win);
+  win.setContentProtection(settings.follow);
+  win.loadFile(UI(name + '.html'));
+  win.webContents.on('did-finish-load', () => place(name));
+
+  // Left to slow down while hidden: the MDT's own animations shouldn't cost anything then.
+  const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true } });
+  win.contentView.addChildView(view);
+  guard(view.webContents);
+  let failed = '';
+  const info = () => {
+    if (!alive(win)) return;
+    const wc = view.webContents;
+    win.webContents.send('page', { title: wc.getTitle(), failed, canGoBack: wc.navigationHistory.canGoBack(), loading: wc.isLoading() });
+  };
+  view.webContents.on('did-start-loading', () => { failed = ''; });
+  view.webContents.on('did-fail-load', (e, code, desc, url, isMain) => {
+    if (isMain && code !== -3) { failed = desc || 'error ' + code; info(); }   // -3: replaced by another load
+  });
+  for (const ev of ['did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading', 'page-title-updated']) view.webContents.on(ev, info);
+
+  if (name === 'mdt') {
+    view.webContents.on('dom-ready', () => view.webContents.insertCSS(MDT_IN_PANEL_CSS).catch(() => {}));
+    view.webContents.loadURL(config.department(settings.department).mdt);
+  }
+  else {
+    // The phone opens on its home screen. The site loads behind it now, so
+    // 911, Tips and the rest only switch pages when picked.
+    view.setVisible(false);
+    const c = civClient();
+    view.webContents.loadURL(c.base + '/');
+  }
+  win.on('close', e => { if (!quitting) { e.preventDefault(); hideDevice(name); } });
+  win.on('show', sendState);
+  win.on('hide', sendState);
+  // The MDT shows the department's site, or our Lookup or CAD page (ui/lookup.js, ui/cad.js) in its place.
+  return (devices[name] = { win, view, inGame: false, app: null, mode: 'site' });
+}
+
+const device = name => (devices[name] && alive(devices[name].win) ? devices[name] : makeDevice(name));
+const isOpen = name => name === 'radio' ? alive(radioWin) && radioWin.isVisible()
+  : name === 'tablet' ? alive(tabletWin) && tabletWin.isVisible()
+  : !!(devices[name] && alive(devices[name].win) && devices[name].win.isVisible());
+
+/* Size and place a device panel for where the game is now, and tell its page. */
+function place(name) {
+  const d = device(name), s = screenOf(name), ig = inGame(name);
+  d.inGame = ig;
+  let page, viewTop;
+  if (name === 'mdt') {
+    const l = erlc.mdtLayout(s, ig);
+    d.win.setBounds(l.panel);
+    // The game's signal icons and X show through, and take their own clicks.
+    if (process.platform !== 'darwin') {
+      d.win.setShape(l.hole ? [
+        { x: 0, y: 0, width: l.hole.x, height: l.panel.height },
+        { x: l.hole.x, y: l.hole.height, width: l.panel.width - l.hole.x, height: l.panel.height - l.hole.height },
+      ] : []);
+    }
+    viewTop = l.headerH;
+    page = { inGame: ig, headerH: l.headerH, holeW: l.hole ? l.hole.width : 0, titleShift: ig ? -(l.panel.x - s.x) / 2 : 0, mode: d.mode };
+    d.view.setBounds({ x: 0, y: viewTop, width: l.panel.width, height: l.panel.height - viewTop });
+    d.view.setVisible(d.mode === 'site');
+    d.view.webContents.setZoomFactor(Math.max(0.6, Math.min(1, l.panel.width / 1280)));
+  } else {
+    const l = erlc.phoneLayout(s, ig);
+    d.win.setBounds(l.panel);
+    const appBar = Math.round(PHONE_APP_BAR * s.height);
+    viewTop = l.top + appBar;
+    page = {
+      inGame: ig, top: l.top, appBar, originY: l.panel.y - s.y, screenW: s.width, screenH: s.height,
+      grid: { cols: erlc.PHONE.COLS, row0: erlc.PHONE.ROW0, pitch: erlc.PHONE.ROW_PITCH, icon: erlc.PHONE.ICON, topRowEnd: erlc.PHONE.TOP_ROW_END },
+      apps: config.PHONE_APPS.map(a => ({ id: a.id, name: a.name })),
+    };
+    d.view.setBounds({ x: 0, y: viewTop, width: l.panel.width, height: l.panel.height - viewTop });
+    d.view.webContents.setZoomFactor(Math.max(0.5, Math.min(1, l.panel.width / 360)));
+  }
+  page.look = lookOf(name);
+  page.hdrBoost = boostFor(name);
+  if (name === 'phone') page.dots = dotCounts();
+  d.win.webContents.send('layout', page);
+}
+
+/* mode, for the MDT: 'site' (the department's MDT), 'lookup' or 'cad'. */
+function showDevice(name, mode = 'site') {
+  const d = device(name);
+  if (name === 'mdt') d.mode = mode === 'lookup' && hasLookup() ? 'lookup' : mode === 'cad' && hasCad() ? 'cad' : 'site';
+  place(name);
+  d.win.show();
+  d.win.focus();
+  if ((name === 'mdt' && d.mode === 'site') || (d.app && !nativeApp(d.app))) d.view.webContents.focus();
+  updateTabs();
+}
+const hasLookup = () => !!config.department(settings.department).lookup;
+const hasCad = () => !!config.department(settings.department).cad;
+const mdtMode = () => (devices.mdt && devices.mdt.mode) || 'site';
+
+function hideDevice(name) {
+  if (devices[name] && alive(devices[name].win)) devices[name].win.hide();
+  updateTabs();
+}
+
+function toggle(name) {
+  if (name === 'radio') { if (isOpen('radio')) radioWin.hide(); else showRadio(); return; }
+  if (name === 'tablet') { if (isOpen('tablet')) hideTablet(); else showTablet(null); return; }
+  if (name === 'mdt' && isOpen('mdt') && mdtMode() !== 'site') { showDevice('mdt'); return; }   // from Lookup or CAD to the MDT
+  if (isOpen(name)) hideDevice(name); else showDevice(name);
+}
+
+/* The phone's own apps, by id; the address comes from config. */
+const nativeApp = id => config.PHONE_APPS.some(a => a.id === id && a.native);
+function phoneApp(id) {
+  const d = device('phone');
+  if (id === null) { d.app = null; d.view.setVisible(false); d.win.webContents.send('page', { home: true }); d.win.webContents.focus(); return; }
+  if (nativeApp(id)) { d.app = id; d.view.setVisible(false); d.win.webContents.focus(); noticeSeen(id); return; }   // phone.js draws it
+  const url = config.phoneAppUrl(id, { phoneUrl: civClient().base + '/' });   // the page loaded behind the phone, so only its pane changes
+  if (!url) return;
+  if (d.app !== id) d.view.webContents.loadURL(url);
+  d.app = id;
+  d.view.setVisible(true);
+  d.view.webContents.focus();
+}
+
+/* ── The SCRP buttons inside the game's MDT rail and phone ───── */
+function makeTab(name) {   // 'mdt' | 'lookup' | 'cad' | 'phone'
+  const win = new BrowserWindow({
+    width: 60, height: 60, frame: false, show: false, resizable: false, focusable: false, skipTaskbar: true,
+    thickFrame: false, transparent: name === 'phone', hasShadow: false, backgroundColor: name === 'phone' ? '#00000000' : '#121e34',
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  onTop(win);
+  win.setContentProtection(true);   // never in the screenshots that decide whether it shows
+  win.webContents.once('did-finish-load', () => { win.tabReady = true; updateTabs(); });
+  win.loadFile(UI('tab.html'), { query: { device: name } });
+  return (tabs[name] = win);
+}
+
+function updateTabs() {
+  const RAIL = { mdt: 'tab', lookup: 'lookupTab', cad: 'cadTab' };
+  for (const name of ['mdt', 'lookup', 'cad', 'phone']) {
+    const dev = name === 'phone' ? 'phone' : 'mdt';
+    const want = inGame(dev) && (dev === 'mdt' ? name === 'mdt' || (name === 'lookup' ? hasLookup() : hasCad()) : latches.phoneHome.open && !isOpen('phone'));
+    let t = tabs[name];
+    if (!want) { if (alive(t)) t.hide(); continue; }
+    if (!alive(t)) t = makeTab(name);
+    if (!t.tabReady) continue;
+    const s = screenOf(dev);
+    const r = name === 'phone' ? erlc.phoneLayout(s, true).tab : erlc.mdtLayout(s, true)[RAIL[name]];
+    // The phone icon gets room below for its shadow.
+    t.setBounds(name === 'phone' ? { ...r, height: r.height + Math.round(r.height * 0.08) } : r);
+    const on = isOpen(dev) && (dev !== 'mdt' || mdtMode() === (name === 'mdt' ? 'site' : name));
+    const dots = name === 'phone' ? Object.values(dotCounts()).reduce((a, b) => a + b, 0) : name === 'cad' ? callWatch.unseen : 0;
+    t.webContents.send('active', { on, look: lookOf(dev), hdrBoost: boostFor(dev), dots, status: name === 'cad' ? callWatch.status : '' });
+    if (!t.isVisible()) t.showInactive();
+    // Built (hidden) the first time its button shows, so the first click opens it at once.
+    if (!devices[dev] || !alive(devices[dev].win)) device(dev);
+  }
+  updateTool();
+}
+
+/* ── Following the game ──────────────────────────────────────── */
+async function capture(displayId, cache) {
+  if (!cache.sources) cache.sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: CAPTURE });
+  const key = String(displayId);
+  if (!cache[key]) {
+    const src = cache.sources.find(s => String(s.display_id) === key) || (cache.sources.length === 1 ? cache.sources[0] : null);
+    if (!src) return null;
+    const { width, height } = src.thumbnail.getSize();
+    cache[key] = { bitmap: src.thumbnail.toBitmap(), width, height };
+  }
+  return cache[key];
+}
+
+/* A transition the game made: its MDT or phone opened or closed, or the
+   phone went to or left its home screen. */
+function onGame(landmark, act) {
+  if (landmark === 'mdtOpen' && act === 'hide') hideDevice('mdt');
+  else if (landmark === 'phoneOpen' && act === 'hide') {
+    hideDevice('phone');
+    if (movedPhone) { movedPhone = null; configureWatcher(); }
+  } else if (landmark === 'mdtOpen' && isOpen('mdt')) place('mdt');      // ours was open on its own: fit it in
+  else if (landmark === 'phoneOpen' && isOpen('phone')) place('phone');
+  updateTabs();
+}
+
+let following = false, fastUntil = 0, followTimer = null, hookRunning = false;
+function followLoop() {
+  clearTimeout(followTimer);
+  followTimer = null;
+  followTick().finally(() => {
+    // Without the key hook there's no telling when to hurry, so it always does.
+    const fast = !hookRunning || Date.now() < fastUntil;
+    if (settings.follow && watchState === 'failed' && !followTimer) followTimer = setTimeout(followLoop, fast ? FOLLOW_FAST_MS : FOLLOW_IDLE_MS);
+  });
+}
+/* A key or click anywhere: the game may be opening or closing its MDT or phone. */
+function hurry() {
+  const idle = Date.now() >= fastUntil;
+  fastUntil = Date.now() + FOLLOW_FAST_FOR;
+  if (idle && followTimer && !following) followLoop();
+}
+
+async function followTick() {
+  if (windows || !settings.follow || lining || following || watchState !== 'failed') return;
+  const generation = watchGeneration;
+  following = true;
+  try {
+    const cache = {};
+    for (const name of config.LANDMARK_NAMES) {
+      const l = movedPhone?.[name] || settings.learned[name];
+      if (!l) { delete diff[name]; continue; }
+      if (!settings.follow || lining) return;
+      if (phoneDrag && name.startsWith('phone')) continue;
+      const shot = await capture(l.display, cache);
+      if (generation !== watchGeneration || watchState === 'ok' || !settings.follow || lining) return;
+      if (!shot) continue;
+      const measure = profile => detect.signatureOf(shot.bitmap, shot.width, shot.height, profile.rects);
+      const sig = measure(l);
+      diff[name] = detect.landmarkDifference(name, sig, l.sig);
+      if (name === 'phoneOpen' && overHome()) {
+        const home = movedPhone?.phoneHome || settings.learned.phoneHome;
+        diff[name] = detect.phoneReading(diff[name], true, l.rects.length,
+          detect.landmarkDifference(name, sig, l.sig, true),
+          home && detect.landmarkDifference('phoneHome', measure(home), home.sig));
+      }
+      if (!settings.follow || lining) return;
+      const act = latches[name].update(diff[name] <= l.threshold);
+      if (act) onGame(name, act);
+    }
+  } catch (e) {
+    console.error('follow:', e.message);
+  } finally {
+    following = false;
+  }
+  sendState();
+}
+
+/* ── The live watcher (ui/watch.html) ── */
+let watchWin = null, watchState = 'off';   // 'off' | 'starting' | 'ok' | 'failed'
+let watchUnavailable = false;
+let watchLoaded = false;   // isLoading() can still say true during did-finish-load, so this is the flag
+const game = require('./game');
+const windows = process.platform === 'win32';
+let client, pollTimer, autoWhite = 1;
+const boostFor = name => windows && name === 'phone' && settings.autoPhoneHdr && settings.follow
+  ? autoWhite : config.brightness(settings, name);
+
+function physical(display) {
+  const { bounds, scaleFactor } = display;
+  return { ...screen.dipToScreenPoint({ x: bounds.x, y: bounds.y }),
+    width: Math.round(bounds.width * scaleFactor), height: Math.round(bounds.height * scaleFactor) };
+}
+function gameClient() {
+  return client ||= game.captureClient(app.isPackaged ? path.join(process.resourcesPath, 'game.exe')
+    : path.join(__dirname, 'installer', 'build', 'game.exe'));
+}
+function pauseGame(state) {
+  if (watchState === state) return;
+  watchState = state;
+  phoneDrag = null;
+  for (const name of config.LANDMARK_NAMES) {
+    delete diff[name];
+    latches[name] = newLatch(name);
+  }
+  for (const name of config.DEVICES) if (devices[name]?.inGame && isOpen(name)) hideDevice(name);
+  updateTabs();
+  sendState();
+}
+async function pollGame(generation) {
+  if (quitting || generation !== watchGeneration || !settings.follow) return;
+  try {
+    if (lining) return;
+    const displays = new Map(screen.getAllDisplays().map(d => [String(d.id), physical(d)]));
+    const profiles = {};
+    for (const name of config.LANDMARK_NAMES) {
+      const l = movedPhone?.[name] || settings.learned[name];
+      if (l && displays.has(l.display)) profiles[name] = l;
+    }
+    let patch;
+    if (settings.autoPhoneHdr && profiles.phoneHome && profiles.phoneOpen) {
+      const p = screenOf('phone');
+      const point = (x, y) => screen.dipToScreenPoint({ x: Math.round(p.x + x*p.width), y: Math.round(p.y + y*p.height) });
+      const a = point(.35, .85), b = point(.65, .90);
+      if (b.x > a.x && b.y > a.y) patch = { ...a, width: b.x-a.x, height: b.y-a.y };
+    }
+    const plan = game.plan(profiles, displays, patch);
+    const data = await gameClient().read(plan.boxes);
+    if (quitting || generation !== watchGeneration || lining) return;
+    if (!data) return pauseGame('paused');
+    const { result, white } = plan.measure(data);
+    for (const name of config.LANDMARK_NAMES) if (!profiles[name] && settings.learned[name]) result[name] = 255;
+    if (white !== null && Math.abs(white-autoWhite) >= .095) {
+      autoWhite = white;
+      if (isOpen('phone')) place('phone');
+      updateTabs();
+    }
+    onReadings(result);
+  } catch (e) {
+    if (generation === watchGeneration && !quitting) pauseGame('unavailable');
+  } finally {
+    if (!quitting && generation === watchGeneration && settings.follow)
+      pollTimer = setTimeout(() => pollGame(generation), watchState === 'unavailable' ? 3000 :
+        lining || watchState === 'paused' || !Object.keys(settings.learned).length ? 200 : 55);
+  }
+}
+
+function startWatcher() {
+  if (windows) return configureWatcher();
+  const ses = session.fromPartition('scrp-watch');
+  // Only our own watcher page, only to see the screen.
+  ses.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && wc === (watchWin && watchWin.webContents)));
+  watchWin = new BrowserWindow({
+    show: false, skipTaskbar: true, focusable: false,
+    webPreferences: { preload: path.join(__dirname, 'preload-watch.js'), contextIsolation: true, sandbox: true, session: ses, backgroundThrottling: false },
+  });
+  watchWin.loadFile(UI('watch.html')).catch(e => { watchUnavailable = true; watchFailed(e.message); });
+  watchWin.webContents.on('did-finish-load', () => { watchUnavailable = false; watchLoaded = true; configureWatcher(); });
+  watchWin.webContents.on('render-process-gone', () => { watchUnavailable = true; watchLoaded = false; watchFailed('watcher closed'); });
+  screen.on('display-metrics-changed', configureWatcher);
+  screen.on('display-added', configureWatcher);
+  screen.on('display-removed', configureWatcher);
+}
+
+/* Tell the watcher which areas to measure, on which displays. */
+let watchGeneration = 0, watchTimeout;
+async function configureWatcher() {
+  clearTimeout(watchTimeout);
+  const generation = ++watchGeneration;
+  if (windows) {
+    clearTimeout(pollTimer);
+    if (!settings.follow) {
+      client?.close();
+      client = null;
+      watchState = 'off';
+    } else pollGame(generation);
+    return;
+  }
+  if (!alive(watchWin) || !watchLoaded) {
+    if (!settings.follow) watchState = 'off';
+    else if (watchUnavailable) watchFailed('watcher unavailable');
+    return;
+  }
+  if (!settings.follow) {
+    watchState = 'off';
+    watchWin.webContents.send('watch-config', { generation, displays: [], landmarks: {} });
+    return;
+  }
+  const landmarks = {};
+  for (const name of config.LANDMARK_NAMES) {
+    const l = movedPhone?.[name] || settings.learned[name];
+    if (l) landmarks[name] = { display: l.display, rects: l.rects, sig: l.sig };
+  }
+  const ids = [...new Set(Object.values(landmarks).map(l => l.display))];
+  const displays = [];
+  try {
+    const screens = screen.getAllDisplays();
+    const sources = ids.length ? await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }) : [];
+    for (const id of ids) {
+      const d = screens.find(x => String(x.id) === id) || (screens.length === 1 ? screens[0] : null);
+      const src = sources.find(s => String(s.display_id) === id) || (sources.length === 1 ? sources[0] : null);
+      if (!d || !src) continue;
+      displays.push({ id, sourceId: src.id, width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) });
+    }
+  } catch (e) {
+    if (generation === watchGeneration) watchFailed(e.message);
+    return;
+  }
+  if (generation !== watchGeneration || !settings.follow) return;
+  watchState = displays.length ? 'starting' : 'off';
+  watchWin.webContents.send('watch-config', { generation, displays, landmarks });
+  if (displays.length) {
+    watchTimeout = setTimeout(() => {
+      if (generation === watchGeneration && watchState === 'starting') watchFailed('stream startup timed out');
+    }, 3500);
+  }
+  for (const name of Object.keys(landmarks)) {
+    if (displays.some(d => d.id === landmarks[name].display)) continue;
+    delete diff[name];
+    const wasOpen = latches[name].open;
+    latches[name] = newLatch(name);
+    if (wasOpen) onGame(name, 'hide');
+  }
+}
+
+function watchFailed(why) {
+  if (!settings.follow) { watchState = 'off'; return; }
+  clearTimeout(watchTimeout);
+  const generation = ++watchGeneration;
+  if (watchLoaded && alive(watchWin)) watchWin.webContents.send('watch-config', { generation, displays: [], landmarks: {} });
+  console.error('watch:', why, '- taking screenshots instead');
+  watchState = 'failed';
+  if (!followTimer) followLoop();
+}
+
+let lastStateSent = 0;
+function onReadings(r) {
+  if (!settings.follow) return;
+  if (watchState !== 'ok') { clearTimeout(watchTimeout); watchState = 'ok'; clearTimeout(followTimer); followTimer = null; }
+  for (const [name, d] of Object.entries(r)) {
+    const l = movedPhone?.[name] || settings.learned[name];
+    if (!l || typeof d !== 'number') continue;
+    if (phoneDrag && name.startsWith('phone')) continue;
+    const reading = name === 'phoneOpen' ? detect.phoneReading(d, overHome(), l.rects.length, r.earpiece, r.phoneHome) : d;
+    diff[name] = reading;
+    if (lining) continue;
+    const act = latches[name].update(reading <= l.threshold);
+    if (act) onGame(name, act);
+  }
+  if (Date.now() - lastStateSent > 200) { lastStateSent = Date.now(); sendState(); }
+}
+ipcMain.on('watch-readings', (e, generation, r) => { if (generation === watchGeneration && alive(watchWin) && e.sender === watchWin.webContents && r && typeof r === 'object') onReadings(r); });
+ipcMain.on('watch-failed', (e, generation, why) => { if (generation === watchGeneration && alive(watchWin) && e.sender === watchWin.webContents) watchFailed(why); });
+
+function overHome() {
+  return inGame('phone') && erlc.inside(screen.getCursorScreenPoint(), erlc.phoneLayout(screenOf('phone'), true).homeButton);
+}
+
+// Follow a drag only if the game actually moved both bezel landmarks.
+// Never shift the saved calibration, the toolbar or the MDT.
+async function finishPhoneDrag() {
+  const drag = phoneDrag;
+  if (!drag) return;
+  try {
+    const end = screen.getCursorScreenPoint(), dx = end.x - drag.pt.x, dy = end.y - drag.pt.y;
+    if (Math.hypot(dx, dy) < 3) return;
+    await new Promise(resolve => setTimeout(resolve, 75));
+    if (drag !== phoneDrag || !inGame('phone') || lining) return;
+    const target = { ...drag.s, x: drag.s.x + dx, y: drag.s.y + dy };
+    const display = screen.getDisplayMatching(target);
+    const shot = await captureFull(display);
+    if (!shot || drag !== phoneDrag || !inGame('phone') || lining) return;
+    const candidate = { screen: target };
+    for (const name of LANDMARKS_OF.phone) {
+      const saved = settings.learned[name];
+      if (!saved) return;
+      const rects = erlc.landmarkRects(name, target).slice(0, saved.rects.length).map(r => layout.relativeRect(r, display.bounds));
+      if (rects.some(r => !r.w || !r.h)) return;
+      candidate[name] = { ...saved, display: String(display.id), rects };
+    }
+    const l = candidate.phoneOpen;
+    const sig = detect.signatureOf(shot.bitmap, shot.width, shot.height, l.rects);
+    const grid = candidate.phoneHome;
+    const matchesGrid = () => detect.landmarkDifference('phoneHome',
+      detect.signatureOf(shot.bitmap, shot.width, shot.height, grid.rects), grid.sig) <= grid.threshold;
+    const button = values => values.slice(0, detect.GRID_W * detect.GRID_H);
+    const buttonMatches = detect.landmarkDifference('phoneOpen', button(sig), button(l.sig)) <= l.threshold;
+    if (!buttonMatches || (detect.landmarkDifference('phoneOpen', sig, l.sig) > l.threshold && !matchesGrid())) {
+      // A pull starting on the game's status bar never reaches the renderer.
+      if (isOpen('phone') && erlc.inside(drag.pt, drag.s) && dy > 28 && Math.abs(dx) < dy) {
+        devices.phone.win.webContents.send('page', { notifications: true });
+      }
+      return;
+    }
+    movedPhone = candidate;
+    if (isOpen('phone')) place('phone');
+    updateTabs();
+    await configureWatcher();
+  } finally { if (phoneDrag === drag) phoneDrag = null; }
+}
+
+/* Clicks on the game's own buttons hand back to the game: its MDT rail and
+   X, and the phone's home button. Only the click's position is looked at. */
+function onClick(p) {
+  const pt = process.platform === 'win32' ? screen.screenToDipPoint(p) : p;
+  if (isOpen('mdt') && devices.mdt.inGame) {
+    const l = erlc.mdtLayout(screenOf('mdt'), true);
+    const ours = erlc.inside(pt, l.tab) || (hasLookup() && erlc.inside(pt, l.lookupTab)) || (hasCad() && erlc.inside(pt, l.cadTab));
+    if ((erlc.inside(pt, l.rail) && !ours) || erlc.inside(pt, l.gameClose)) hideDevice('mdt');
+  }
+  if (inGame('phone') && !lining) {
+    const s = screenOf('phone'), l = erlc.phoneLayout(s, true);
+    if (erlc.inside(pt, l.homeButton)) { if (isOpen('phone')) hideDevice('phone'); return; }
+    const bezel = { x: s.x - s.width * .06, y: s.y - s.height * .14, width: s.width * 1.12, height: s.height * 1.28 };
+    if (erlc.inside(pt, bezel) && (!isOpen('phone') || !erlc.inside(pt, l.panel))) {
+      const drag = phoneDrag = { pt, s };
+      setTimeout(() => { if (phoneDrag === drag) phoneDrag = null; }, 15000);
+    }
+  }
+}
+
+/* Line up: a see-through frame with guides, dragged over the game's MDT or
+   phone screen. Saving it also learns the landmarks, so the game's MDT (any
+   page) or phone (on its home screen) has to be open underneath. */
+function lineUp(name) {
+  if (lining) return;
+  lining = name;
+  hideDevice(name);
+  for (const t of Object.values(tabs)) if (alive(t)) t.hide();
+  if (alive(settingsWin)) settingsWin.hide();
+  if (alive(welcomeWin)) welcomeWin.hide();
+  frameWin = new BrowserWindow({
+    ...screenOf(name), frame: false, show: false, transparent: true, resizable: false, hasShadow: false, skipTaskbar: true,
+    backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  onTop(frameWin);
+  frameWin.setContentProtection(true);
+  frameWin.loadFile(UI('frame.html'));
+  frameWin.webContents.on('did-finish-load', async () => {
+    const guides = name === 'mdt'
+      ? [
+          { x: 0, y: 0, w: erlc.MDT.RAIL_W, h: 1, kind: 'line' },
+          { x: 0, y: 0, w: 1, h: erlc.MDT.HEADER_H, kind: 'line' },
+          ...Array.from({ length: erlc.MDT.USED_SLOTS }, (_, i) => ({ x: 0, y: erlc.MDT.SLOT_TOP + i * erlc.MDT.SLOT_PITCH, w: erlc.MDT.RAIL_W, h: erlc.MDT.SLOT_H, kind: 'slot' })),
+          { x: erlc.MDT.STATUS_X, y: 0, w: 1 - erlc.MDT.STATUS_X, h: erlc.MDT.HEADER_H, kind: 'slot' },
+        ]
+      : [
+          { x: 0, y: 0, w: 1, h: erlc.PHONE.STATUS_H, kind: 'line' },
+          { x: 0, y: 0, w: 1, h: erlc.PHONE.TOP_ROW_END, kind: 'line' },
+          // The game's apps; their height is the icon's width on this screen shape.
+          ...Array.from({ length: erlc.PHONE.FREE_SLOT }, (_, i) => ({
+            x: erlc.PHONE.COLS[i % 3], y: erlc.PHONE.ROW0 + Math.floor(i / 3) * erlc.PHONE.ROW_PITCH,
+            w: erlc.PHONE.ICON, h: erlc.PHONE.ICON * erlc.PHONE.ASPECT, kind: 'slot',
+          })),
+        ];
+    const found = await findOnScreen(name);
+    if (!alive(frameWin)) return;
+    if (found) frameWin.setBounds(found);
+    frameWin.webContents.send('frame', { device: name, title: TITLES[name], guides, found: !!found });
+    frameWin.show();
+    frameWin.focus();
+  });
+}
+
+/* A full-size screenshot of one display, for finding the game's screens. */
+async function captureFull(display) {
+  const size = { width: Math.round(display.bounds.width * display.scaleFactor), height: Math.round(display.bounds.height * display.scaleFactor) };
+  if (windows) {
+    if (!settings.follow && !lining) return null;
+    const bitmap = await gameClient().read([physical(display)]);
+    return bitmap && { bitmap, ...size, display };
+  }
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+  const src = sources.find(s => String(s.display_id) === String(display.id)) || (sources.length === 1 ? sources[0] : null);
+  if (!src) return null;
+  const { width, height } = src.thumbnail.getSize();
+  return { bitmap: src.thumbnail.toBitmap(), width, height, display };
+}
+// Screenshot pixels ↔ screen coordinates.
+const toScreen = (shot, r) => {
+  const k = shot.display.bounds.width / shot.width;
+  return { x: Math.round(shot.display.bounds.x + r.x * k), y: Math.round(shot.display.bounds.y + r.y * k), width: Math.round(r.width * k), height: Math.round(r.height * k) };
+};
+const toShot = (shot, r) => {
+  const k = shot.width / shot.display.bounds.width;
+  return { x: (r.x - shot.display.bounds.x) * k, y: (r.y - shot.display.bounds.y) * k, width: r.width * k, height: r.height * k };
+};
+
+/* Look for the game's MDT or phone on every display (the frame and our
+   other windows are hidden from screenshots). */
+async function findOnScreen(name) {
+  try {
+    for (const display of [screen.getDisplayMatching(screenOf(name)), ...screen.getAllDisplays()]) {
+      const shot = await captureFull(display);
+      if (!shot) continue;
+      const r = name === 'mdt' ? find.findMdt(shot.bitmap, shot.width, shot.height) : find.findPhone(shot.bitmap, shot.width, shot.height);
+      if (r) return toScreen(shot, r);
+    }
+  } catch (e) {
+    console.error('find:', e.message);
+  }
+  return null;
+}
+
+async function findAgain() {
+  if (!alive(frameWin) || !lining) return;
+  const name = lining;
+  frameWin.hide();
+  await new Promise(r => setTimeout(r, 250));
+  const found = await findOnScreen(name);
+  if (!alive(frameWin) || lining !== name) return;
+  if (found) frameWin.setBounds(found);
+  frameWin.webContents.send('frame', { found: !!found, again: true });
+  frameWin.show();
+  frameWin.focus();
+}
+
+const lookOf = name => find.DEFAULT_LOOK[name];
+
+let frameStart = null;
+function frameMove(mode, dx, dy) {
+  if (!alive(frameWin) || !lining) return;
+  const b = frameStart || frameWin.getBounds();
+  const aspect = lining === 'mdt' ? erlc.MDT.ASPECT : erlc.PHONE.ASPECT;
+  if (mode === 'move') frameWin.setBounds({ ...b, x: Math.round(b.x + dx), y: Math.round(b.y + dy) });
+  else {   // resize from the bottom-right corner, keeping the game's shape
+    const width = Math.max(120, Math.round(b.width + dx));
+    frameWin.setBounds({ x: b.x, y: b.y, width, height: Math.round(width / aspect) });
+  }
+}
+
+async function finishLineUp(keep) {
+  const name = lining;
+  if (!name || !alive(frameWin)) return;
+  try {
+    if (keep) {
+      const s = frameWin.getBounds();
+      frameWin.hide();
+      await new Promise(r => setTimeout(r, 350));
+      const display = screen.getDisplayMatching(s);
+      const full = await captureFull(display);
+      if (!full || (windows && !full.bitmap.some(v => v))) throw new Error('Keep Roblox visible on this display');
+      if (name === 'phone') movedPhone = phoneDrag = null;
+      settings.screens[name] = s;
+      for (const lm of LANDMARKS_OF[name]) {
+        const rects = erlc.landmarkRects(lm, s).map(r => layout.relativeRect(r, display.bounds))
+          .filter(r => r.w > 0 && r.h > 0);
+        if (!rects.length) throw new Error('Keep the device and bezel on one display');
+        const old = settings.learned[lm];
+        settings.learned[lm] = { display: String(display.id), rects, sig: detect.signatureOf(full.bitmap, full.width, full.height, rects), threshold: old ? old.threshold : detect.DEFAULT_THRESHOLD };
+        latches[lm] = newLatch();
+      }
+      if (name === 'phone') learnHotbar(full, display, s);
+      save();
+      configureWatcher();
+      showToast({ message: name === 'mdt' ? 'MDT lined up. Look for the SCRP button in its rail.' : 'Phone lined up. Look for the SCRP app on its home screen.' }, 6000);
+    }
+  } catch (e) {
+    showToast({ message: `Couldn't save that: ${e.message}` }, 6000);
+  } finally {
+    if (alive(frameWin)) frameWin.destroy();
+    frameWin = null;
+    lining = null;
+    if (windows && !settings.follow) configureWatcher();
+    frameStart = null;
+    if (alive(settingsWin)) settingsWin.showInactive();
+    if (alive(welcomeWin)) { if (setupBounds) welcomeWin.setBounds(setupBounds); setupBounds = null; welcomeWin.show(); welcomeWin.focus(); }
+    sendState();
+  }
+}
+
+/* ── The radio ───────────────────────────────────────────────── */
+/* The radio page draws its own frame and buttons (it's built for the SCRP
+   Radio app), so it gets a plain window and the same bridge as that app.
+   In its handheld look the window is see-through around the radio and
+   sized to it; the page says which look it's in. */
+function showRadio() {
+  if (!alive(radioWin)) {
+    const handheld = settings.radioStyle === 'handheld';
+    const key = handheld ? 'radioHandheld' : 'radio';
+    const webPreferences = { preload: path.join(__dirname, 'preload-radio.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false };
+    const bounds = layout.placed(key, settings.bounds[key], screen.getAllDisplays().map(d => d.bounds), primary(), settings.radioSize);
+    radioWin = new BrowserWindow(handheld
+      ? { ...bounds, frame: false, show: false, transparent: true, resizable: false, hasShadow: false, backgroundColor: '#00000000', icon: ICON, title: 'SCRP Radio', webPreferences }
+      : { ...bounds, minWidth: 300, minHeight: 420, frame: false, show: false, icon: ICON, title: 'SCRP Radio', backgroundColor: '#15181d', webPreferences });
+    onTop(radioWin);
+    guard(radioWin.webContents);
+    radioWin.loadURL(settings.radioUrl);
+    let t = null;
+    const remember = () => { clearTimeout(t); t = setTimeout(() => { if (alive(radioWin)) { settings.bounds[key] = radioWin.getBounds(); save(); } }, 400); };
+    radioWin.on('move', remember);
+    radioWin.on('resize', remember);
+    radioWin.on('close', e => { if (!quitting) { e.preventDefault(); radioWin.hide(); } });
+    radioWin.on('show', sendState);
+    radioWin.on('hide', sendState);
+    radioWin.once('ready-to-show', () => radioWin.show());
+    return;
+  }
+  radioWin.show();
+  radioWin.focus();
+}
+
+/* Settings changed the handheld radio's size: the open one changes around its middle. */
+function resizeRadio() {
+  if (settings.radioStyle !== 'handheld') return;
+  const was = alive(radioWin) ? radioWin.getBounds() : settings.bounds.radioHandheld;
+  if (!was) return;
+  const next = layout.resized(was, settings.radioSize, screen.getDisplayMatching(was).bounds);
+  settings.bounds.radioHandheld = next;
+  save();
+  if (alive(radioWin)) radioWin.setBounds(next);
+}
+
+const radioPage = () => (alive(radioWin) ? radioWin.webContents : null);
+const fromRadio = e => !!radioPage() && e.sender === radioPage();
+/* The radio page's own minimize and close buttons hide it; it keeps playing. */
+ipcMain.on('window', (e, what) => { if (fromRadio(e) && (what === 'minimize' || what === 'close')) radioWin.hide(); });
+/* The page switched looks (or loaded in one the window isn't made for):
+   remember it and open the radio again in the right window. */
+ipcMain.on('radio-style', (e, style) => {
+  if (!fromRadio(e) || (style !== 'classic' && style !== 'handheld') || style === settings.radioStyle) return;
+  settings.radioStyle = style;
+  save();
+  const was = radioWin.isVisible();
+  radioWin.destroy();
+  radioWin = null;
+  if (was) showRadio();
+  sendState();
+});
+
+/* Whether a page of ours has a text field focused. Read-only; a page that
+   doesn't answer quickly counts as not typing, so the radio key still works. */
+const EDITING_JS = `(() => {
+  let a = document.activeElement;
+  try { while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+        while (a && a.contentDocument) a = a.contentDocument.activeElement; } catch (e) {}
+  if (!a) return false;
+  if (a.isContentEditable || a.tagName === 'TEXTAREA') return true;
+  return a.tagName === 'INPUT' && !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test(a.type);
+})()`;
+function editing(wc) {
+  return Promise.race([
+    wc.executeJavaScript(EDITING_JS).then(v => v === true, () => false),
+    new Promise(r => setTimeout(() => r(false), 80)),
+  ]);
+}
+
+/* ── The global hook: radio keys and clicks on the game's buttons ── */
+function startHook() {
+  let hook;
+  try { hook = require('uiohook-napi'); } catch (e) { console.error('Global key hook unavailable:', e.message); return; }
+  const { uIOhook, UiohookKey } = hook;
+
+  /* The radio's talk keys and other radio hotkeys, heard anywhere (the same
+     key mapping as tools/radio-desktop). Only the bound keys' press and
+     release are passed on. */
+  const saved = readJson('radio-keys.json') || {};
+  let match = bindingsMatcher(saved.hotkeys || { ptt: { kind: 'key', code: 'Backquote' } }, UiohookKey);
+  const held = new Set();
+  const press = (actions, down) => {
+    const wc = radioPage();
+    for (const action of actions) {
+      if (down === held.has(action)) continue;   // key repeat, or a release never seen pressed
+      if (down) held.add(action); else held.delete(action);
+      if (!wc) continue;
+      wc.send('hotkey', { action, down });
+      if (action === 'ptt') wc.send('ptt', down);
+    }
+  };
+  const releaseAll = () => { typed.clear(); press([...held], false); };
+
+  /* Typing in one of our own windows (a 911 chat, a tip, an MDT report)
+     doesn't key up the radio. Only when one of ours has focus is the page
+     asked; the game and other apps get the key at once, as before. */
+  const typed = new Map();   // keycode → 'asking' | 'typing', kept until its release
+  uIOhook.on('keydown', e => {
+    hurry();
+    const actions = match.key.get(e.keycode);
+    if (!actions || typed.has(e.keycode)) return;
+    const wc = webContents.getFocusedWebContents();
+    if (!wc || wc === radioPage() || actions.every(a => held.has(a))) return press(actions, true);
+    typed.set(e.keycode, 'asking');
+    editing(wc).then(typing => {
+      if (typed.get(e.keycode) !== 'asking') return;   // let go, or the keys changed, meanwhile
+      if (typing) typed.set(e.keycode, 'typing');
+      else { typed.delete(e.keycode); press(actions, true); }
+    });
+  });
+  uIOhook.on('keyup', e => {
+    if (typed.delete(e.keycode)) return;   // its press never went to the radio
+    press(match.key.get(e.keycode) || [], false);
+  });
+  uIOhook.on('mousedown', e => {
+    hurry();
+    press(match.mouse.get(e.button) || [], true);
+    if (e.button === 1) { try { onClick({ x: e.x, y: e.y }); } catch (x) { console.error('click:', x.message); } }
+  });
+  uIOhook.on('mouseup', e => {
+    press(match.mouse.get(e.button) || [], false);
+    if (e.button === 1 && phoneDrag) finishPhoneDrag().catch(e => console.error('phone drag:', e.message));
+  });
+
+  ipcMain.on('hotkeys', (e, map) => {
+    if (!fromRadio(e) || !map || typeof map !== 'object') return;
+    releaseAll();
+    match = bindingsMatcher(map, UiohookKey);
+    // An empty map is the page pausing hotkeys while one is being set; keep the saved ones.
+    if (Object.keys(map).length) writeJson('radio-keys.json', { hotkeys: map });
+  });
+  ipcMain.on('ptt-key', (e, key) => {   // radio pages from before the hotkeys window
+    if (!fromRadio(e)) return;
+    releaseAll();
+    const hotkeys = Object.assign({}, (readJson('radio-keys.json') || {}).hotkeys, { ptt: key });
+    match = bindingsMatcher(hotkeys, UiohookKey);
+    writeJson('radio-keys.json', { hotkeys });
+  });
+  /* On a Mac this needs the Accessibility permission (System Settings ›
+     Privacy & Security); without it the radio's talk keys and following
+     clicks don't work, and everything else does. */
+  try { uIOhook.start(); } catch (e) { console.error('Global key hook could not start:', e.message); return; }
+  hookRunning = true;
+  app.on('will-quit', () => uIOhook.stop());
+}
+
+/* ── Hotkeys ─────────────────────────────────────────────────── */
+function registerHotkeys() {
+  globalShortcut.unregisterAll();
+  hotkeyFailures = [];
+  for (const name of config.PANELS) {
+    const key = settings.hotkeys[name];
+    if (!key) continue;
+    let ok = false;
+    try { ok = globalShortcut.register(key, () => toggle(name)); } catch (e) { /* bad accelerator */ }
+    if (!ok) hotkeyFailures.push(name);   // taken by another app, or used twice here
+  }
+  buildTray();
+}
+
+/* ── Alerts over the game ────────────────────────────────────── */
+function toast() {
+  if (alive(toastWin)) return toastWin;
+  toastWin = new BrowserWindow({
+    ...layout.defaultBounds('toast', primary()), frame: false, show: false, transparent: true,
+    resizable: false, focusable: false, skipTaskbar: true, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  onTop(toastWin);
+  toastWin.setContentProtection(true);   // never in a screenshot, so never in following the game
+  toastWin.loadFile(UI('toast.html'));
+  return toastWin;
+}
+
+/** {cards} for ALPR hits, or {message} for the app's own notes. */
+function showToast(payload, ms = 12000) {
+  const t = toast();
+  const send = () => { t.webContents.send('toast', payload); t.showInactive(); };
+  if (t.webContents.isLoading()) t.webContents.once('did-finish-load', send); else send();
+  clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(() => { if (alive(t)) t.hide(); }, ms);
+}
+
+/* Asked from the department's MDT page itself, so it goes with the MDT
+   sign-in. The reply's text; null when the MDT isn't on its own site yet
+   (loading, or signing in elsewhere); false when the ask failed. */
+async function mdtFetch(pathAndQuery, init = {}) {
+  const dept = config.department(settings.department);
+  const wc = device('mdt').view.webContents;
+  let origin = '';
+  try { origin = new URL(wc.getURL()).origin; } catch (e) { /* blank */ }
+  if (wc.isLoading() || origin !== new URL(dept.mdt).origin) return null;
+  try {
+    const opts = { ...init, credentials: 'same-origin', cache: 'no-store' };
+    return await wc.executeJavaScript(`fetch(${JSON.stringify(pathAndQuery)}, ${JSON.stringify(opts)}).then(r => r.text())`);
+  } catch (e) { return false; }
+}
+
+/* The Lookup page's questions: who's near me, who has this plate or name
+   in game, and the records search. All through the department MDT. */
+const LOOKUP_PATHS = {
+  nearby: () => '/MainPage/plate_watch_api.php?action=nearby',
+  locate: q => '/MainPage/plate_watch_api.php?action=locate&q=' + encodeURIComponent(q),
+  search: q => '/MainPage/suspect_lookup.php?q=' + encodeURIComponent(q),
+};
+ipcMain.handle('lookup', async (e, kind, q) => {
+  if (!fromUi(e) || !devices.mdt || e.sender !== devices.mdt.win.webContents || !Object.hasOwn(LOOKUP_PATHS, kind)) return { error: 'bad' };
+  q = String(q || '').trim().slice(0, 120);
+  if (kind !== 'nearby' && q.length < 2) return { error: 'short' };
+  const text = await mdtFetch(LOOKUP_PATHS[kind](q));
+  if (text === null) return { signin: true };
+  if (text === false) return { error: 'failed' };
+  try { return { data: JSON.parse(text) }; } catch (x) { return { signin: true } ; }   // not JSON: the login page
+});
+
+/* The CAD tab: my status and the calls, through the department MDT, as the
+   signed-in officer. Writes only ever act for that officer (cad_tab_api.php
+   takes the name from the session, not from us). */
+const CAD_API = '/MainPage/cad_tab_api.php';
+const CAD_STATUSES = ['Available', 'Enroute', 'Arrived', 'Busy', 'Traffic Stop', 'Unavailable'];
+ipcMain.handle('cad', async (e, kind, arg) => {
+  if (!fromUi(e) || !devices.mdt || e.sender !== devices.mdt.win.webContents) return { error: 'bad' };
+  let text;
+  if (kind === 'state') text = await mdtFetch(CAD_API + '?action=state');
+  else if (kind === 'call') text = await mdtFetch(CAD_API + '?action=call&id=' + (parseInt(arg, 10) || 0));
+  else if (['status', 'attach', 'detach', 'draft'].includes(kind)) {
+    const body = kind === 'status' ? { action: kind, status: CAD_STATUSES.includes(arg) ? arg : '' } : { action: kind, id: parseInt(arg, 10) || 0 };
+    text = await mdtFetch(CAD_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CAD-Tab': '1' }, body: JSON.stringify(body) });
+  } else return { error: 'bad' };
+  if (text === null) return { signin: true };
+  if (text === false) return { error: 'failed' };
+  let data;
+  try { data = JSON.parse(text); } catch (x) { return { signin: true }; }
+  if (kind === 'attach' && data && data.ok) callWatch.attached(arg, Date.now());
+  if (kind === 'state' || kind === 'status') {   // the tab shows the calls itself; the rail button shows the status
+    const before = callWatch.status + '/' + callWatch.unseen;
+    if (kind === 'state') callWatch.update(data, Date.now());
+    else if (data && data.ok) callWatch.status = String(data.status || '');
+    callWatch.looked();
+    if (callWatch.status + '/' + callWatch.unseen !== before) updateTabs();
+  }
+  return { data };
+});
+
+/* Start the report: open the form in the MDT and fill in what the officer
+   picked (logfill.js says what may go where). */
+ipcMain.handle('cad-form', async (e, form, pick) => {
+  if (!fromUi(e) || !devices.mdt || e.sender !== devices.mdt.win.webContents) return false;
+  const p = logfill.plan(String(form), pick && typeof pick === 'object' ? pick : {});
+  if (!p) return false;
+  const dept = config.department(settings.department);
+  const url = new URL('/MainPage/' + p.url, dept.mdt).href;
+  const wc = device('mdt').view.webContents;
+  showDevice('mdt', 'site');
+  const filled = new Promise(resolve => {
+    const stop = () => { wc.removeListener('did-finish-load', done); wc.removeListener('did-fail-load', failed); clearTimeout(timer); };
+    const done = () => {
+      stop();
+      if (new URL(wc.getURL()).pathname !== new URL(url).pathname) return resolve(false);   // the sign-in page, say
+      wc.executeJavaScript(logfill.script(p.steps)).then(n => resolve(n > 0), () => resolve(false));
+    };
+    const failed = (_e, code, _d, _u, mainFrame) => { if (mainFrame && code !== -3) { stop(); resolve(false); } };   // -3: replaced by another load
+    const timer = setTimeout(() => { stop(); resolve(false); }, 30000);
+    wc.on('did-finish-load', done);
+    wc.on('did-fail-load', failed);
+  });
+  wc.loadURL(url).catch(() => {});
+  return filled;
+});
+
+async function alprTick() {
+  const dept = config.department(settings.department);
+  if (!settings.alpr || !dept.alpr) { alprState = 'off'; return; }
+  const d = device('mdt');
+  if (d.win.isVisible() && d.mode === 'site') { alprState = 'mdt'; return; }   // the MDT shows its own alerts
+  const text = await mdtFetch(alpr.PATH);
+  if (text === null) { alprState = 'signin'; return; }
+  if (text === false) { alprState = 'error'; return; }
+  const r = alpr.parse(text);
+  if (!r) { alprState = 'signin'; return; }
+  alprState = !r.enabled ? 'disabled' : r.inGame === false ? 'idle' : 'scan';
+  const fresh = alerter.fresh(r.hits, Date.now());
+  if (fresh.length) showToast({ cards: fresh.map(alpr.card), lookup: hasLookup() });
+}
+
+/* Call alerts: put on a call by someone else, or a new P1, while the CAD
+   tab isn't showing (it polls for itself then). Not over our own MDT. */
+let callBusy = false;
+async function callTick() {
+  const d = devices.mdt;
+  if (callBusy || !hasCad() || !d || !alive(d.win)) return;
+  if (d.win.isVisible() && d.mode === 'cad') return;
+  callBusy = true;
+  try {
+    const text = await mdtFetch(calls.PATH);
+    if (typeof text !== 'string') return;
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return; }   // the login page: signed out
+    if (!alive(d.win)) return;   // quitting
+    const before = callWatch.status + '/' + callWatch.unseen;
+    const out = callWatch.update(data, Date.now());
+    const watching = d.win.isVisible() && d.mode === 'site';   // looking at the MDT already
+    if (out.length && settings.callAlerts && !watching) showToast({ calls: out.map(calls.card) }, 20000);
+    else if (watching) callWatch.looked();
+    if (callWatch.status + '/' + callWatch.unseen !== before) updateTabs();
+  } finally { callBusy = false; }
+}
+
+/* ── Settings window and tray ────────────────────────────────── */
+function state() {
+  const open = {};
+  for (const n of config.PANELS) open[n] = isOpen(n);
+  return {
+    settings: {
+      ...settings,
+      screens: Object.fromEntries(config.DEVICES.map(d => [d, !!settings.screens[d]])),
+      learned: Object.fromEntries(Object.entries(settings.learned).map(([k, l]) => [k, { threshold: l.threshold }])),
+    },
+    departments: config.DEPARTMENTS, hotkeyFailures, alprState, diff, open, lining, hookRunning, windows, autoWhite, watch: watchState, canFollow: CAN_FOLLOW,
+    seen: Object.fromEntries(config.LANDMARK_NAMES.map(n => [n, latches[n].open])),
+  };
+}
+function sendState() {
+  if (alive(settingsWin) && settingsWin.isVisible()) settingsWin.webContents.send('state', state());
+  if (alive(welcomeWin) && welcomeWin.isVisible()) welcomeWin.webContents.send('state', state());
+}
+
+function openSettings() {
+  if (alive(settingsWin)) { settingsWin.show(); settingsWin.focus(); return; }
+  settingsWin = new BrowserWindow({
+    width: 580, height: 760, minWidth: 460, minHeight: 500, show: false, icon: ICON, title: 'SCRP Overlay settings',
+    autoHideMenuBar: true, backgroundColor: '#0b1422',
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  onTop(settingsWin);
+  settingsWin.loadFile(UI('settings.html'));
+  settingsWin.once('ready-to-show', () => settingsWin.show());
+}
+
+function apply(next) {
+  const before = settings;
+  settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar, radioStyle: settings.radioStyle });
+  if (!CAN_FOLLOW) settings.follow = false;
+  save();
+  if (before.department !== settings.department) callWatch.reset();
+  if (before.department !== settings.department && devices.mdt) devices.mdt.view.webContents.loadURL(config.department(settings.department).mdt);
+  if (before.radioSize !== settings.radioSize) resizeRadio();
+  if (before.phoneUrl !== settings.phoneUrl && devices.phone) { devices.phone.app = null; phoneApp(null); }
+  if (before.radioUrl !== settings.radioUrl && alive(radioWin)) radioWin.loadURL(settings.radioUrl);
+  if (before.autoPhoneHdr !== settings.autoPhoneHdr || before.hdrBoost !== settings.hdrBoost) { if (isOpen('phone')) place('phone'); updateTabs(); }
+  if (before.mdtHdrBoost !== settings.mdtHdrBoost) {
+    if (isOpen('mdt')) place('mdt');
+    updateTabs();
+  }
+  if (before.follow !== settings.follow) {
+    movedPhone = phoneDrag = null;
+    configureWatcher();
+    if (!settings.follow) {
+      clearTimeout(followTimer);
+      followTimer = null;
+      for (const name of config.LANDMARK_NAMES) delete diff[name];
+      for (const name of config.DEVICES) if (isOpen(name) && devices[name].inGame) hideDevice(name);
+    }
+    for (const n of config.DEVICES) if (devices[n] && alive(devices[n].win)) devices[n].win.setContentProtection(settings.follow);
+    if (alive(tabletWin)) tabletWin.setContentProtection(settings.follow);
+    for (const n of config.LANDMARK_NAMES) latches[n] = newLatch(n);
+    updateTabs();
+  }
+  updateTool();
+  registerHotkeys();
+}
+
+function buildTray() {
+  if (!tray) {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')));
+    tray.setToolTip('SCRP Overlay');
+    tray.on('click', openSettings);
+  }
+  const key = n => (settings.hotkeys[n] ? `  (${settings.hotkeys[n]})` : '');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    ...config.PANELS.map(n => ({ label: TITLES[n] + key(n), click: () => toggle(n) })),
+    { type: 'separator' },
+    { label: 'Settings', click: openSettings },
+    { label: 'Setup guide', click: () => openWelcome('first') },
+    { label: 'Quit', click: () => app.quit() },
+  ]));
+}
+
+/* ── What the app's own pages may ask ────────────────────────── */
+ipcMain.handle('state', e => (fromUi(e) ? state() : null));
+ipcMain.handle('invite', async (e, input) => {
+  if (!alive(settingsWin) || e.sender !== settingsWin.webContents || typeof input !== 'string' || input.length > 2048) return false;
+  try {
+    const u = new URL(input);
+    if (u.origin !== 'https://civ.scrpmdt.com' || u.username || u.password || !u.search ||
+        !['/', '/overlay/', '/overlay'].includes(u.pathname)) return false;
+    const ses = session.defaultSession;
+    const opts = { cache:'no-store', redirect:'manual', credentials:'include' };
+    await ses.fetch('https://civ.scrpmdt.com/overlay/' + u.search, opts).then(r => r.body?.cancel());
+    const check = await ses.fetch('https://civ.scrpmdt.com/overlay/', opts);
+    await check.body?.cancel();
+    return check.ok;
+  } catch { return false; }
+});
+ipcMain.handle('save', (e, next) => { if (fromUi(e) && next && typeof next === 'object') apply(next); return state(); });
+ipcMain.handle('line-up', (e, name) => { if (fromUi(e) && config.DEVICES.includes(name)) lineUp(name); return state(); });
+ipcMain.handle('forget', (e, name) => {
+  if (fromUi(e) && config.DEVICES.includes(name)) {
+    if (name === 'phone') movedPhone = phoneDrag = null;
+    delete settings.screens[name];
+    delete settings.looks[name];
+    for (const lm of LANDMARKS_OF[name]) { delete settings.learned[lm]; delete diff[lm]; latches[lm] = newLatch(); }
+    if (name === 'phone') { settings.hotbar = null; delete settings.learned.hotbar; delete diff.hotbar; latches.hotbar = newLatch('hotbar'); }
+    save();
+    configureWatcher();
+    updateTabs();
+  }
+  return state();
+});
+ipcMain.handle('threshold', (e, name, value) => {
+  const l = settings.learned[name], v = Number(value);
+  if (fromUi(e) && config.LANDMARK_NAMES.includes(name) && l && Number.isInteger(v) && v > 0 && v < 128) {
+    l.threshold = v;
+    if (movedPhone?.[name]) movedPhone[name].threshold = v;
+    save();
+  }
+  return state();
+});
+ipcMain.on('frame', (e, what, a, b, c) => {
+  if (!fromUi(e)) return;
+  if (what === 'start') frameStart = alive(frameWin) ? frameWin.getBounds() : null;
+  else if (what === 'drag') frameMove(a, Number(b) || 0, Number(c) || 0);
+  else if (what === 'nudge') { frameStart = null; frameMove(a, Number(b) || 0, Number(c) || 0); }
+  else if (what === 'done') finishLineUp(!!a);
+  else if (what === 'find') findAgain();
+});
+ipcMain.on('mdt', (e, action) => {
+  if (!fromUi(e) || !devices.mdt) return;
+  const wc = devices.mdt.view.webContents;
+  if (action === 'close') hideDevice('mdt');
+  else if (action === 'back') { if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); else hideDevice('mdt'); }
+  else if (action === 'reload') wc.reload();
+});
+ipcMain.on('phone', (e, action, id) => {
+  if (!fromUi(e) || !devices.phone) return;
+  const wc = devices.phone.view.webContents;
+  if (e.sender !== devices.phone.win.webContents) return;
+  if (action === 'shade') {
+    if (devices.phone.app && !nativeApp(devices.phone.app)) {
+      devices.phone.view.setVisible(!id);
+      if (id) devices.phone.win.webContents.focus();
+      else devices.phone.view.webContents.focus();
+    }
+  } else if (action === 'close') hideDevice('phone');
+  else if (action === 'app') phoneApp(String(id));
+  else if (action === 'home') phoneApp(null);
+  else if (action === 'back') { if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); else phoneApp(null); }
+  else if (action === 'reload') wc.reload();
+});
+/* ── civ.scrpmdt.com for the phone's own screens ── */
+let civ = null;
+function civClient() {
+  const base = (TEST_CIV || settings.phoneUrl).replace(/\/+$/, '');
+  if (!civ || civ.base !== base) {
+    civ = createCiv({ base, fetch: (url, opts) => session.defaultSession.fetch(url, opts) });
+    // Access comes from the user's authenticated session.
+  }
+  return civ;
+}
+
+/* What the phone page may ask civ.scrpmdt.com, and nothing else. */
+const CIV_READS = ['bootstrap', 'menu_get', 'my_orders', 'orders_queue', 'service_state'];
+const CIV_WRITES = ['order_place', 'order_cancel', 'order_stop_repeat',
+  // the tablet, for staff: the server checks their role at that business
+  'order_update', 'order_claim', 'order_leave', 'duty_set', 'sale_create', 'inventory_save'];
+// The CAD's civilian side, as civ.scrpmdt.com uses it: endpoint → reads and writes.
+const CIV_CIVILIAN = {
+  'civilian.php': { get: ['vehicles', 'citations'], post: [] },
+  'dispatcher_ping.php': { get: [''], post: [] },
+  'calls911.php': { get: [], post: ['my_location', 'submit', 'poll', 'ai_tick', 'send_message', 'close'] },
+  'tips.php': { get: ['categories', 'my'], post: ['submit', 'reply'] },
+  'civ_warrant.php': { get: ['my', 'subjects'], post: ['request', 'cancel'] },
+  'firearms.php': { get: ['catalog', 'mine'], post: ['checkout', 'update'] },
+};
+async function civCall(req) {
+  const c = civClient(), r = req && typeof req === 'object' ? req : {};
+  const params = r.params && typeof r.params === 'object' ? r.params : {};
+  if (r.kind === 'session') return c.session();
+  if (r.kind === 'record') return c.civSession();
+  if (r.kind === 'civilian') {
+    const ep = CIV_CIVILIAN[r.endpoint], action = String(r.action || '');
+    if (ep && ep[r.post ? 'post' : 'get'].includes(action)) return c.civilian(r.endpoint, action, params, !!r.post);
+  }
+  if (r.kind === 'case' && typeof params.ref === 'string' && params.ref.length <= 100) return c.caseStatus(params.ref);
+  if (r.kind === 'api' && CIV_WRITES.includes(r.action)) return c.api(r.action, params, true);
+  if (r.kind === 'api' && CIV_READS.includes(r.action)) {
+    const d = await c.api(r.action, params);
+    // The directory is big; the phone needs who takes orders.
+    if (r.action === 'bootstrap' && d && Array.isArray(d.businesses)) {
+      return { success: true, businesses: d.businesses.filter(b => b.ordering && b.ordering.enabled)
+        .map(b => ({ id: b.id, slug: b.slug, name: b.name, category: b.category || '', tagline: b.tagline || '', accent: b.accent || b.accentColor || '', open: !!(b.open ?? b.isOpen) })) };
+    }
+    return d;
+  }
+  return { success: false, error: 'not_allowed' };
+}
+ipcMain.handle('civ', async (e, req) => {
+  if (!fromUi(e)) return { success: false, error: 'not_allowed' };
+  const d = await civCall(req);
+  const app = noticeAppOf(req);
+  if (app) noticeRead(app, d);   // the phone's own reads count too
+  if (req && req.kind === 'api' && req.action === 'orders_queue' && req.params) staffRead(String(req.params.business_id || ''), d);
+  if (req && req.kind === 'api' && ['order_update', 'duty_set'].includes(req.action)) updateTool();
+  // A new order: watch it closely from now, not at the next slow look.
+  if (req && req.kind === 'api' && req.action === 'order_place' && good(d) && noticeOn) { ordersBusy = true; clearTimeout(noticeTimer); noticeTimer = setTimeout(pollNotices, NOTICE_FAST_MS); }
+  return d;
+});
+
+/* ── Notifications: orders, tip replies, warrant requests, citations, and
+   the CivOps inbox. A card in the corner of the screen when something
+   changes, and a red dot on the app until it's opened. ── */
+const NOTICE_APPS = {
+  orders: { name: 'My orders', read: c => c.api('my_orders') },
+  tips: { name: 'Tips', read: c => c.civilian('tips.php', 'my', {}, false) },
+  warrants: { name: 'Warrants', read: c => c.civilian('civ_warrant.php', 'my', {}, false) },
+  citations: { name: 'Citations', read: c => c.civilian('civilian.php', 'citations', {}, false) },
+};
+const NOTICE_FAST_MS = 20000, NOTICE_MS = 60000, NOTICE_SLOW_MS = 120000;
+const noticeAppOf = r => {
+  if (!r || typeof r !== 'object') return null;
+  if (r.kind === 'api' && r.action === 'my_orders') return 'orders';
+  if (r.kind !== 'civilian' || r.post) return null;
+  return { 'tips.php:my': 'tips', 'civ_warrant.php:my': 'warrants', 'civilian.php:citations': 'citations' }[r.endpoint + ':' + r.action] || null;
+};
+let noticeState = null, noticeTimer = null, noticeOn = false, ordersBusy = false;
+const readAt = {};
+let inboxUnread = 0;
+const noticeData = () => {
+  if (!noticeState) { noticeState = readJson('notices.json') || {}; noticeState.seen = noticeState.seen || {}; noticeState.known = noticeState.known || {}; }
+  return noticeState;
+};
+const good = d => !!d && d.success !== false && !d.offline && !d.error;
+
+function dotCounts() {
+  const s = noticeData(), out = { civops: inboxUnread };
+  for (const app of Object.keys(NOTICE_APPS)) out[app] = notices.unseen(s.seen[app], s.known[app]);
+  return out;
+}
+function sendDots() {
+  const d = dotCounts(), total = Object.values(d).reduce((a, b) => a + b, 0);
+  if (devices.phone && alive(devices.phone.win)) devices.phone.win.webContents.send('dots', d);
+  if (alive(tabs.phone)) tabs.phone.webContents.send('dots', total);
+}
+
+/* A fresh list: notify what changed, and count what's new since last opened. */
+function noticeRead(app, d) {
+  if (!NOTICE_APPS[app] || !good(d)) return;
+  const snap = notices.snapshot(app, d);
+  if (!snap) return;
+  const s = noticeData(), before = s.known[app];
+  readAt[app] = Date.now();
+  s.known[app] = snap;
+  const news = notices.changes(app, before, snap, d);
+  s.seen[app] = notices.settle(s.seen[app], before, snap, news);
+  // Looking at it on the phone right now: it's seen, and no card is needed.
+  if (isOpen('phone') && devices.phone.app === app) s.seen[app] = snap;
+  else for (const n of news) notify({ ...n, appName: NOTICE_APPS[app].name });
+  if (app === 'orders') ordersBusy = notices.ordersOpen(d);
+  writeJson('notices.json', s);
+  sendDots();
+  if (!noticeOn) startNotices(true);   // the phone signed in: keep watching from here
+}
+/* Opening an app on the phone clears its dot. */
+function noticeSeen(app) {
+  const s = noticeData();
+  if (!NOTICE_APPS[app] || !s.known[app]) return;
+  s.seen[app] = s.known[app];
+  writeJson('notices.json', s);
+  sendDots();
+}
+
+/* The CivOps inbox (chat mentions, events, applications, new orders for a
+   business you work at): its unread count, and a card for each new one.
+   Order updates are left to My orders above, so they don't come twice. */
+async function readInbox() {
+  const d = await civClient().api('notify_list');
+  if (!good(d) || !Array.isArray(d.items)) return;
+  const s = noticeData(), top = Math.max(0, ...d.items.map(i => Number(i.id) || 0));
+  if (s.inboxTop != null) {
+    for (const i of d.items.slice().reverse()) {
+      // Order news comes from My orders and the staff alerts below, so not twice.
+      if (Number(i.id) > s.inboxTop && !i.read && i.kind !== 'order_update' && !(i.kind === 'order_new' && settings.staffAlerts)) {
+        notify({ app: 'civops', appName: 'CivOps', key: 'inbox-' + i.id, inboxId: Number(i.id), link: String(i.link || ''), title: String(i.title || ''), body: String(i.body || '') });
+      }
+    }
+  }
+  s.inboxTop = Math.max(s.inboxTop || 0, top);
+  inboxUnread = Math.max(0, Number(d.unread) || 0);
+  writeJson('notices.json', s);
+  sendDots();
+}
+
+/* The businesses you work at, from the CivOps sign-in, with what your
+   role may do there that the tablet covers. Looked up every ten minutes. */
+const WORK_CAPS = ['orders', 'pos', 'inventory'];
+let teams = [], teamsAt = 0, myId = '';
+async function readTeams(force) {
+  if (!force && Date.now() - teamsAt < 600000) return teams;
+  const who = await civClient().session();
+  if (!who || !who.signedIn || !who.user) return teams;
+  myId = String(who.user.id || '');
+  teams = (who.user.teams || []).filter(t => t && !t.locked && !t.archived).map(t => ({
+    id: String(t.id), name: String(t.name || ''), accent: String(t.accentColor || ''), mark: String(t.logoMark || ''),
+    caps: who.user.isAdmin ? WORK_CAPS.slice() : (t.capabilities || []).filter(c => WORK_CAPS.includes(c)),
+  })).filter(t => t.caps.length);
+  teamsAt = Date.now();
+  updateTool();
+  return teams;
+}
+ipcMain.handle('teams', async e => (fromUi(e) ? readTeams(true) : []));
+
+/* New customer orders at those businesses: a card for each, and the count
+   waiting to be accepted on the tablet's button. */
+const waitingBy = {}, dutyBy = {};
+const staffWaiting = () => Object.values(waitingBy).reduce((a, b) => a + b, 0);
+function staffRead(bizId, d) {
+  const t = teams.find(x => x.id === bizId);
+  if (!t || !good(d) || !Array.isArray(d.orders)) return;
+  const s = noticeData();
+  s.staff = s.staff || {};
+  const before = s.staff[bizId];
+  const looking = alive(tabletWin) && tabletWin.isVisible();   // it's already in front of them
+  for (const o of d.orders) {
+    if (!before || o.status !== 'new' || before.includes(String(o.id)) || String(o.customerId) === myId || !settings.staffAlerts) continue;
+    const n = (o.items || []).reduce((a, l) => a + (Number(l.qty) || 0), 0);
+    notify({ app: 'work', appName: t.name, biz: bizId, orderId: String(o.id), actions: [['accept', 'Accept']], key: 'staff-' + o.id, title: `New order #${o.number}`,
+      body: [o.customerName, `${n} item${n === 1 ? '' : 's'}`, '$' + Number(o.total || 0).toFixed(2), o.fulfilment === 'delivery' ? 'Delivery' : o.fulfilment === 'pickup' ? 'Pickup' : ''].filter(Boolean).join(' · ') }, looking);
+  }
+  s.staff[bizId] = d.orders.map(o => String(o.id));
+  waitingBy[bizId] = d.orders.filter(o => o.status === 'new').length;
+  dutyBy[bizId] = !!d.meOnDuty;
+  writeJson('notices.json', s);
+  updateTool();
+}
+async function readStaff() {
+  await readTeams(false);
+  for (const t of teams.filter(x => x.caps.includes('orders'))) staffRead(t.id, await civClient().api('orders_queue', { business_id: t.id }));
+  if (Date.now() - stockAt >= STOCK_MS) { stockAt = Date.now(); await readStock(); }
+}
+/* Stock running low, for whoever looks after it: a card the first time an
+   item drops to its restock level, not again until it's been restocked. */
+const STOCK_MS = Number(testEnv('SCRP_OVERLAY_STOCK_MS')) || 5 * 60000;   // the env is for tests
+let stockAt = 0;
+async function readStock() {
+  const s = noticeData();
+  s.low = s.low || {};
+  for (const t of teams.filter(x => x.caps.includes('inventory'))) {
+    const d = await civClient().api('service_state', { business_id: t.id });
+    if (!good(d) || !Array.isArray(d.inventory)) continue;
+    const low = d.inventory.filter(i => Number(i.min_stock) > 0 && Number(i.stock) <= Number(i.min_stock));
+    const before = s.low[t.id];
+    if (before && settings.staffAlerts) {
+      for (const i of low) if (!before.includes(String(i.id))) {
+        notify({ app: 'work', appName: t.name, biz: t.id, section: 'stock', key: 'low-' + i.id, title: `Low stock: ${i.name}`, body: `${Number(i.stock)} left · restock at ${Number(i.min_stock)}` });
+      }
+    }
+    s.low[t.id] = low.map(i => String(i.id));
+  }
+  writeJson('notices.json', s);
+}
+
+/* Watching starts once signed in, and stops if the sign-in goes. Orders on
+   their way are looked at every 20 seconds; the rest every minute or two. */
+async function startNotices(signedIn) {
+  if (noticeOn) return;
+  if (!signedIn) {
+    const c = civClient();
+
+    const who = await c.session();
+    if (!who || !who.signedIn) return;
+  }
+  noticeOn = true;
+  pollNotices();
+}
+let slowAt = 0;
+async function pollNotices() {
+  clearTimeout(noticeTimer);
+  const c = civClient(), now = Date.now();
+  const due = ['orders'];
+  if (now - slowAt >= NOTICE_SLOW_MS) { slowAt = now; due.push('tips', 'warrants', 'citations', 'inbox'); }
+  due.push('staff');
+  for (const app of due) {
+    if (app !== 'inbox' && now - (readAt[app] || 0) < 10000) continue;   // the phone just read it
+    try {
+      if (app === 'inbox') { await readInbox(); continue; }
+      if (app === 'staff') { await readStaff(); continue; }
+      const d = await NOTICE_APPS[app].read(c);
+      if (d && d.error === 'not_signed_in') { noticeOn = false; return; }
+      noticeRead(app, d);
+    } catch (e) { console.error('notices:', e.message); }
+  }
+  // Quicker while an order of yours is on its way, or you're on duty somewhere.
+  noticeTimer = setTimeout(pollNotices, ordersBusy || Object.values(dutyBy).some(Boolean) ? NOTICE_FAST_MS : NOTICE_MS);
+}
+
+/* The corner card: bottom right of the game's screen, clear of its hotbar. */
+let noticeWin = null;
+const NOTICE_W = 300;
+function noticeWindow() {
+  if (alive(noticeWin)) return noticeWin;
+  noticeWin = new BrowserWindow({
+    width: NOTICE_W, height: 10, frame: false, show: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true,
+    thickFrame: false, hasShadow: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  onTop(noticeWin);
+  noticeWin.setContentProtection(true);   // never in the screenshots that follow the game
+  noticeWin.loadFile(UI('notice.html'));
+  return noticeWin;
+}
+/* Every notification goes on the phone's lock screen; a card shows too
+   unless they're switched off in Settings. */
+const HISTORY_MAX = 40;
+const mdtUp = () => isOpen('mdt') || latches.mdtOpen.open;
+function notify(n, quiet = false) {
+  const s = noticeData();
+  s.history = [{ ...n, at: Date.now() }, ...(s.history || []).filter(h => h.key !== n.key)].slice(0, HISTORY_MAX);
+  writeJson('notices.json', s);
+  sendHistory();
+  if (!settings.notify || quiet || (settings.quietMdt && mdtUp())) return;
+  showCard(n);
+}
+function sendHistory() {
+  for (const win of [devices.phone?.win, tabletWin]) {
+    if (alive(win)) win.webContents.send('history', noticeData().history || []);
+  }
+}
+function showCard(n) {
+  const w = noticeWindow();
+  if (w.webContents.isLoading()) w.webContents.once('did-finish-load', () => w.webContents.send('notice', n));
+  else w.webContents.send('notice', n);
+}
+ipcMain.handle('notice-history', e => (fromUi(e) ? noticeData().history || [] : []));
+ipcMain.on('notice-clear', e => { if (fromUi(e)) { noticeData().history = []; writeJson('notices.json', noticeData()); sendHistory(); } });
+ipcMain.on('notice-dismiss', (e, key) => {
+  if (!fromUi(e) || typeof key !== 'string') return;
+  const s = noticeData();
+  s.history = (s.history || []).filter(h => h.key !== key);
+  writeJson('notices.json', s);
+  sendHistory();
+});
+// From Settings: what a card looks like and where it shows. Not kept.
+ipcMain.on('notice-test', e => {
+  if (!fromUi(e)) return;
+  showCard({ app: 'profile', appName: 'Settings', key: 'test', title: 'This is a notification', body: 'Click to dismiss. Pull down on the SCRP phone to see recent alerts.' });
+});
+/* A button on a card: Accept on a staff card, Update now on the update card. */
+ipcMain.handle('notice-action', async (e, n, action) => {
+  if (fromUi(e) && n && typeof n === 'object' && n.app === 'update' && action === 'update') {
+    installUpdate();
+    return { success: true, label: 'Updating. The app will open again in a minute.' };
+  }
+  if (!fromUi(e) || !n || typeof n !== 'object' || n.app !== 'work' || action !== 'accept') return { success: false, error: 'not_allowed' };
+  const t = teams.find(x => x.id === n.biz && x.caps.includes('orders'));
+  if (!t || typeof n.orderId !== 'string' || !n.orderId || n.orderId.length > 64) return { success: false, error: 'not_allowed' };
+  const d = await civClient().api('order_update', { businessId: t.id, id: n.orderId, status: 'accepted' }, true);
+  readStaff().catch(() => {});
+  return d;
+});
+ipcMain.on('notice-height', (e, h) => {
+  if (!fromUi(e) || !alive(noticeWin)) return;
+  const height = Math.min(420, Math.round(Number(h) || 0));
+  if (!height) { noticeWin.hide(); return; }
+  const wa = screen.getDisplayMatching(screenOf('phone')).workArea;
+  noticeWin.setBounds({ x: wa.x + wa.width - NOTICE_W - 8, y: wa.y + wa.height - height - 8, width: NOTICE_W, height });
+  if (!noticeWin.isVisible()) noticeWin.showInactive();
+});
+/* A notification was clicked (a card, or one on the lock screen): open
+   what it's about. An inbox one is marked read on CivOps, and opens there. */
+ipcMain.on('notice-open', (e, n) => {
+  if (!fromUi(e) || !n || typeof n !== 'object') return;
+  const app = String(n.app || '');
+  if (app === 'update') { openSettings(); return; }
+  if (app === 'work') { showTablet(typeof n.biz === 'string' ? n.biz : null, n.section === 'stock' ? 'stock' : 'orders'); return; }
+  if (!isOpen('phone') || e.sender !== devices.phone.win.webContents) return;
+  if (!config.PHONE_APPS.some(a => a.id === app)) return;
+  const c = civClient();
+  if (app === 'civops' && Number.isInteger(n.inboxId) && n.inboxId > 0) {
+    c.api('notify_read', { id: n.inboxId }, true).then(() => readInbox()).catch(() => {});
+  }
+  const d = device('phone');
+  const go = () => {
+    if (!isOpen('phone')) return;
+    // The page it links to on CivOps (its own paths only), loaded first so
+    // opening the app keeps it.
+    const link = typeof n.link === 'string' ? n.link : '';
+    if (app === 'civops' && /^\/[^/\\]/.test(link) && link.length < 300) { d.app = 'civops'; d.view.webContents.loadURL(c.base + link); }
+    d.win.webContents.send('open-app', app);
+  };
+  if (d.win.webContents.isLoading()) d.win.webContents.once('did-finish-load', go); else go();
+});
+
+/* One Discord sign-in, in a window of its own; the phone's screens and the
+   civ.scrpmdt.com pages then share it. Resolves with "who am I". */
+let signInWin = null;
+function signIn() {
+  const c = civClient();
+  if (alive(signInWin)) { signInWin.show(); signInWin.focus(); return new Promise(r => signInWin.once('closed', () => r(c.session()))); }
+  signInWin = new BrowserWindow({
+    width: 480, height: 720, show: false, icon: ICON, title: 'Sign in to SCRP', autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true },
+  });
+  onTop(signInWin);
+  guard(signInWin.webContents);
+  const win = signInWin;
+  return new Promise(resolve => {
+    let done = false;
+    const finish = async () => { if (done) return; const who = await c.session(); if (who && who.signedIn) { done = true; resolve(who); startNotices(true); if (alive(win)) win.close(); } };
+    // Back on civ.scrpmdt.com after Discord: signed in?
+    win.webContents.on('did-navigate', (e, url) => { if (url.startsWith(c.base) && !/\/oauth\.php/.test(url)) finish(); });
+    win.on('closed', async () => { signInWin = null; if (!done) { done = true; resolve(await c.session()); } });
+    win.once('ready-to-show', () => win.show());
+    win.loadURL(TEST_SIGN_IN || c.signInUrl);
+  });
+}
+ipcMain.handle('sign-in', async e => (fromUi(e) ? signIn() : null));
+ipcMain.handle('open-web', (e, where) => {
+  // A business's full page, for what the phone can't do itself (map pins).
+  // Or one of the civilian pages ("#citations"), to pay, edit and the rest.
+  if (!fromUi(e) || typeof where !== 'string') return;
+  const pane = /^#(call|tips|warrants|cases|firearms|citations|vehicles|profile)$/.test(where);
+  if (!pane && !/^[a-z0-9-]{1,80}$/.test(where)) return;
+  const d = device('phone');
+  d.app = 'web:' + where;
+  d.view.webContents.loadURL(civClient().base + (pane ? '/' + where : '/b/' + where));
+  d.view.setVisible(true);
+  d.view.webContents.focus();
+});
+
+/* ── The worker tablet ──────────────────────────────────────── */
+/* For people who work at a business: its orders, the service desk (the
+   till) and its stock, drawn like an iPad over the game. Opened from its
+   own button beside the game's tools, its hotkey, or a new-order card. */
+let tabletWin = null, tabletView = null, toolWin = null;
+function tabletBounds() {
+  const wa = screen.getDisplayMatching(settings.screens.phone || screenOf('phone')).workArea;
+  // Above the game's tool bar when it's known, so its button stays in reach.
+  const hb = settings.hotbar;
+  const bottom = hb && hb.y > wa.y + wa.height / 2 ? Math.min(wa.y + wa.height, hb.y - hb.d / 2 - 14) : wa.y + wa.height;
+  const top = wa.y + wa.height * 0.04;
+  const height = Math.round(Math.min(wa.height * 0.82, bottom - top, (wa.width * 0.86) / 1.38));
+  const width = Math.round(height * 1.38);
+  return { x: Math.round(wa.x + (wa.width - width) / 2), y: Math.round(top + (bottom - top - height) / 2), width, height };
+}
+function makeTablet() {
+  tabletWin = new BrowserWindow({
+    ...tabletBounds(), frame: false, show: false, transparent: true, resizable: false, skipTaskbar: true, icon: ICON, title: 'SCRP Tablet',
+    thickFrame: false, hasShadow: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  onTop(tabletWin);
+  tabletWin.setContentProtection(settings.follow);   // the game's tools stay readable underneath
+  tabletWin.loadFile(UI('tablet.html'));
+  // CivOps's own pages, for what the tablet doesn't draw itself.
+  tabletView = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true } });
+  tabletWin.contentView.addChildView(tabletView);
+  tabletView.setVisible(false);
+  guard(tabletView.webContents);
+  tabletWin.on('close', e => { if (!quitting) { e.preventDefault(); hideTablet(); } });
+  tabletWin.on('show', updateTool);
+  tabletWin.on('hide', updateTool);
+}
+function showTablet(biz, section) {
+  if (!alive(tabletWin)) makeTablet();
+  tabletWin.setBounds(tabletBounds());
+  const open = () => { tabletWin.webContents.send('tablet-open', { biz, section: section || null }); tabletWin.show(); tabletWin.focus(); };
+  if (tabletWin.webContents.isLoading()) tabletWin.webContents.once('did-finish-load', open); else open();
+}
+function hideTablet() {
+  if (alive(tabletWin)) tabletWin.hide();
+}
+ipcMain.on('tablet', (e, action, data) => {
+  if (!fromUi(e) || !alive(tabletWin) || e.sender !== tabletWin.webContents) return;
+  if (action === 'close') hideTablet();
+  else if (action === 'web') {
+    // A CivOps page in the tablet's screen, below its own bar.
+    const r = data && data.rect, page = String((data && data.page) || '');
+    if (!r || !/^[a-z-]{1,30}$/.test(page)) return;
+    const b = ['x', 'y', 'width', 'height'].map(k => Math.max(0, Math.round(Number(r[k]) || 0)));
+    tabletView.setBounds({ x: b[0], y: b[1], width: b[2], height: b[3] });
+    tabletView.webContents.loadURL(civClient().base + '/#' + page);
+    tabletView.setVisible(true);
+    tabletView.webContents.focus();
+  } else if (action === 'native') tabletView.setVisible(false);
+  else if (action === 'shade') {
+    tabletView.setVisible(false);
+    tabletWin.webContents.focus();
+  } else if (action === 'resume' && tabletView.webContents.getURL()) tabletView.setVisible(true);
+});
+
+/* Its button: one more circle after the last of the game's tools, where
+   lining up the phone found them. Only for business staff, only while the
+   game's tools are on screen. */
+// Pre-0.2.5 calibration could stop at slot 5. Never draw from those
+// coordinates or rely on the old colour match to start a fresh measurement.
+let checkingTools = false, toolRetry = null;
+const hasToolCalibration = () => !!settings.hotbar && settings.learned.hotbar?.rects.length === 3;
+async function refreshToolCalibration() {
+  if (checkingTools || toolRetry) return;
+  checkingTools = true;
+  try {
+    const phone = settings.screens.phone;
+    const display = screen.getDisplayMatching(phone);
+    const full = await captureFull(display);
+    if (!full || lining || !settings.follow || !settings.tabletButton || !teams.length ||
+        settings.screens.phone !== phone || hasToolCalibration()) return;
+    if (learnHotbar(full, display, phone, true)) {
+      save();
+      await configureWatcher();
+      sendState();
+    }
+  } catch (e) { console.error('Toolbar calibration:', e.message); }
+  finally {
+    checkingTools = false;
+    if (!quitting && !hasToolCalibration())
+      toolRetry = setTimeout(() => { toolRetry = null; updateTool(); }, 2500);
+  }
+}
+
+function updateTool() {
+  const hb = settings.hotbar;
+  const want = settings.follow && settings.tabletButton && settings.screens.phone && teams.length > 0 && !lining && !quitting;
+  if (!want) { if (alive(toolWin)) toolWin.hide(); return; }
+  if (!hasToolCalibration()) {
+    if (alive(toolWin)) toolWin.hide();
+    refreshToolCalibration();
+    return;
+  }
+  if (!hb || !latches.hotbar.open) {
+    if (alive(toolWin)) toolWin.hide();
+    return;
+  }
+  const bounds = layout.toolBounds(hb);
+  if (!alive(toolWin)) {
+    toolWin = new BrowserWindow({
+      ...bounds, frame: false, show: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true,
+      thickFrame: false, hasShadow: false, backgroundColor: '#00000000',
+      webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+    });
+    onTop(toolWin);
+    toolWin.setContentProtection(true);
+    toolWin.loadFile(UI('tool.html'));
+    toolWin.webContents.on('did-finish-load', updateTool);
+  }
+  toolWin.setBounds(bounds);
+  // Its hotkey in the corner, like the game's numbers on its own tools.
+  const key = String(settings.hotkeys.tablet || '').split('+').pop();
+  toolWin.webContents.send('tool', { on: isOpen('tablet'), waiting: staffWaiting(), key: key.length <= 3 ? key : '' });
+  if (!toolWin.isVisible()) toolWin.showInactive();
+}
+ipcMain.on('tool', e => { if (fromUi(e)) toggle('tablet'); });
+
+/* Lining up the phone also finds the game's tool bar below it, for the
+   tablet's button, and learns how it looks to tell when it's showing. */
+function learnHotbar(full, display, phoneScreen, preserve = false) {
+  const below = toShot(full, phoneScreen);
+  const top = Math.max(Math.round(below.y + below.height), Math.round(full.height * 0.75));
+  const hb = find.findHotbar(full.bitmap, full.width, full.height, top, below.x + below.width / 2);
+  const k = display.bounds.width / full.width;
+  const old = settings.learned.hotbar;
+  if (!hb || (hb.slots[hb.slots.length - 1] + hb.pitch + hb.d / 2) > full.width) {
+    if (!preserve) { settings.hotbar = null; delete settings.learned.hotbar; }
+    return false;
+  }
+  const last = hb.slots[hb.slots.length - 1];
+  // The number badges stay put when tools change or a rim is selected.
+  const rects = hb.slots.slice(-3).map(c => layout.relativeRect({
+    x: display.bounds.x + (c - hb.d * 0.50) * k, y: display.bounds.y + (hb.y - hb.d * 0.50) * k,
+    width: hb.d * 0.24 * k, height: hb.d * 0.24 * k,
+  }, display.bounds));
+  const sig = detect.signatureOf(full.bitmap, full.width, full.height, rects);
+  if (!detect.hasToolDigits(sig)) {
+    if (!preserve) { settings.hotbar = null; delete settings.learned.hotbar; }
+    return false;
+  }
+  settings.hotbar = { x: Math.round(display.bounds.x + (last + hb.pitch) * k), y: Math.round(display.bounds.y + hb.y * k), d: Math.round(hb.d * k) };
+  settings.learned.hotbar = { display: String(display.id), rects, sig, threshold: old ? old.threshold : detect.DEFAULT_THRESHOLD };
+  latches.hotbar = newLatch('hotbar');
+  return true;
+}
+
+ipcMain.on('tab', (e, name) => {
+  if (!fromUi(e)) return;
+  if (name === 'mdt' || name === 'lookup' || name === 'cad') {
+    const mode = name === 'mdt' ? 'site' : name;
+    if (isOpen('mdt') && mdtMode() === mode) hideDevice('mdt'); else showDevice('mdt', mode);
+  } else if (name === 'phone') showDevice('phone');
+});
+ipcMain.on('pause-hotkeys', (e, paused) => { if (fromUi(e)) { if (paused) globalShortcut.unregisterAll(); else registerHotkeys(); } });
+/* A click on the alert: a plate opens in Lookup, a call in the CAD tab, anything else the MDT. */
+ipcMain.on('toast-open', (e, target) => {
+  if (!fromUi(e)) return;
+  toast().hide();
+  const t = target && typeof target === 'object' ? target : {};
+  const plate = String(t.plate || '').trim().slice(0, 12), id = parseInt(t.call, 10);
+  const go = g => {   // after the page is there to hear it
+    const wc = device('mdt').win.webContents;
+    if (wc.isLoading()) wc.once('did-finish-load', () => wc.send('mdt-go', g)); else wc.send('mdt-go', g);
+  };
+  if (plate && hasLookup()) { showDevice('mdt', 'lookup'); go({ plate }); }
+  else if (id > 0 && hasCad()) { showDevice('mdt', 'cad'); go({ call: id }); }
+  else showDevice('mdt');
+});
+ipcMain.on('toast-height', (e, h) => {
+  if (!fromUi(e) || !alive(toastWin)) return;
+  const b = toastWin.getBounds();
+  toastWin.setBounds({ ...b, height: Math.max(60, Math.min(420, Math.round(Number(h) || 0))) });
+});
+ipcMain.on('open-panel', (e, name) => { if (fromUi(e) && config.PANELS.includes(name)) toggle(name); });
+
+/* ── Start ───────────────────────────────────────────────────── */
+/* ── Updates: checked a little after start and every few hours; a card
+   when a new version is out, installed from Settings ── */
+const UPDATE_BASE = () => testEnv('SCRP_OVERLAY_UPDATE_BASE') || (app.isPackaged ? 'https://civ.scrpmdt.com' : civClient().base) + '/overlay';
+const UPDATE_EVERY = 6 * 3600e3;
+let update = { state: 'idle', latest: null, error: '', progress: 0 };   // idle, checking, current, available, downloading, installing, error
+// The installed app updates itself; a copy run from source, or one that
+// can't replace itself where it is, opens the download page instead.
+const UPDATE_KEY = updater.platformKey();
+const writable = p => { try { fs.accessSync(p, fs.constants.W_OK); return true; } catch (e) { return false; } };
+// The Mac app: /Applications/SCRP Overlay.app, not one macOS is running from a quarantine copy.
+const macBundle = () => path.resolve(app.getPath('exe'), '../../..');
+const selfUpdates = () => {
+  if (!app.isPackaged) return false;
+  if (process.platform === 'win32') return !process.env.PORTABLE_EXECUTABLE_FILE;
+  if (process.platform === 'darwin') {
+    const b = macBundle();
+    return b.endsWith('.app') && !b.includes('/AppTranslocation/') && writable(b) && writable(path.dirname(b));
+  }
+  if (process.platform === 'linux') {
+    const f = process.env.APPIMAGE;
+    return !!f && path.isAbsolute(f) && writable(f) && writable(path.dirname(f));
+  }
+  return false;
+};
+const canInstall = () => !!update.latest && update.latest.key === UPDATE_KEY && selfUpdates();
+const updateView = () => ({ current: app.getVersion(), ...update, canInstall: canInstall() });
+function sendUpdate() { if (alive(settingsWin)) settingsWin.webContents.send('update', updateView()); }
+// The download lives with CivOps, behind its tester curtain.
+const updateUrl = page => UPDATE_BASE() + '/' + page;
+async function checkUpdate(quiet) {
+  if (['checking', 'downloading', 'installing'].includes(update.state)) return updateView();
+  update = { ...update, state: 'checking', error: '' };
+  sendUpdate();
+  let d = null;
+  try {
+    const r = await session.defaultSession.fetch(updateUrl('latest.php'), { cache: 'no-store' });
+    d = r.ok ? await r.json() : null;
+  } catch (e) { d = null; }
+  const m = UPDATE_KEY && updater.verifiedManifest(d, UPDATE_KEY);
+  if (!m) {
+    update = { ...update, latest: null, state: 'error', error: d ? 'signature' : 'check' };
+    sendUpdate();
+    return updateView();
+  }
+  update = { ...update, latest: m, state: updater.compareVersions(m.version, app.getVersion()) > 0 ? 'available' : 'current' };
+  sendUpdate();
+  const s = noticeData();
+  if (quiet && update.state === 'available' && s.updateSeen !== m.version) {
+    s.updateSeen = m.version;
+    writeJson('notices.json', s);
+    const one = canInstall();
+    showCard({ app: 'update', appName: 'Updates', key: 'update', title: `Version ${m.version} is ready`,
+      body: one ? 'It takes about a minute, then the app opens again.' : 'Click to get it from the download page.',
+      actions: one ? [['update', 'Update now']] : [] });
+  }
+  return updateView();
+}
+// Runs once this copy has quit: puts the new one in place and opens it.
+// $1 = this process, $2 = the new copy, $3 = where it goes.
+const SWAP = {
+  darwin: 'while kill -0 "$1" 2>/dev/null; do sleep 0.3; done\n'
+    + 'rm -rf "$3.old"\n'
+    + 'if mv "$3" "$3.old"; then if mv "$2" "$3"; then rm -rf "$3.old"; else mv "$3.old" "$3"; fi; fi\n'
+    + 'xattr -dr com.apple.quarantine "$3" 2>/dev/null\n'
+    + 'open "$3"\n',
+  linux: 'while kill -0 "$1" 2>/dev/null; do sleep 0.3; done\n'
+    + 'mv -f "$2" "$3"\n'
+    + 'exec "$3"\n',
+};
+function swapAfterQuit(from, to) {
+  const env = { ...process.env };
+  for (const k of ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD']) delete env[k];   // the new AppImage sets its own
+  spawn('/bin/sh', ['-c', SWAP[process.platform], 'sh', String(process.pid), from, to], { detached: true, stdio: 'ignore', env }).unref();
+}
+const run = (cmd, args) => new Promise((ok, fail) => {
+  const p = spawn(cmd, args, { stdio: 'ignore' });
+  p.on('error', fail);
+  p.on('exit', code => (code === 0 ? ok() : fail(new Error('exit ' + code))));
+});
+async function installUpdate() {
+  const m = update.latest;
+  if (!m || update.state !== 'available') return;
+  if (!canInstall()) { shell.openExternal(updateUrl('')); return; }
+  // Windows: the installer, in temp. Linux: next to the AppImage, so it can be renamed over it.
+  const dir = process.platform === 'linux' ? path.dirname(process.env.APPIMAGE) : app.getPath('temp');
+  let file, staging, fh;
+  update = { ...update, state: 'downloading', progress: 0 };
+  sendUpdate();
+  let last = 0;
+  try {
+    staging = await fs.promises.mkdtemp(path.join(dir, '.scrp-update-'));
+    file = path.join(staging, m.file);
+    fh = await fs.promises.open(file, 'wx', 0o600);
+    await updater.download({
+      fetch: (u, o) => session.defaultSession.fetch(u, o),
+      url: updateUrl('download.php?v=' + m.version + (m.key === 'win' ? '' : '&p=' + m.key)), manifest: m,
+      out: { write: c => fh.writeFile(c), close: () => fh.close().catch(() => {}) },
+      progress: p => { update.progress = p; if (Date.now() - last > 250) { last = Date.now(); sendUpdate(); } },
+    });
+  } catch (e) {
+    if (fh) await fh.close().catch(() => {});
+    if (file) await fs.promises.unlink(file).catch(() => {});
+    if (staging) await fs.promises.rmdir(staging).catch(() => {});
+    update = { ...update, state: 'error', error: e.message === 'bad_checksum' ? 'checksum' : 'download' };
+    sendUpdate();
+    return;
+  }
+  update = { ...update, state: 'installing', progress: 1 };
+  sendUpdate();
+  try {
+    if (process.platform === 'win32') {
+      // The installer closes this copy, installs over it and starts the new one.
+      spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      const out = path.join(staging, 'expanded');
+      await run('/usr/bin/ditto', ['-x', '-k', file, out]);
+      fs.promises.unlink(file).catch(() => {});
+      const fresh = path.join(out, 'SCRP Overlay.app');
+      if (!fs.existsSync(path.join(fresh, 'Contents', 'MacOS', 'SCRP Overlay'))) throw new Error('unpack');
+      swapAfterQuit(fresh, macBundle());
+    } else {
+      await fs.promises.chmod(file, 0o755);
+      swapAfterQuit(file, process.env.APPIMAGE);
+    }
+  } catch (e) {
+    fs.promises.unlink(file).catch(() => {});
+    update = { ...update, state: 'error', error: 'download' };
+    sendUpdate();
+    return;
+  }
+  setTimeout(() => { quitting = true; app.quit(); }, 800);
+}
+ipcMain.handle('update-check', e => (fromUi(e) ? checkUpdate(false) : null));
+ipcMain.handle('update-state', e => (fromUi(e) ? updateView() : null));
+ipcMain.on('update-install', e => { if (fromUi(e)) installUpdate(); });
+
+/* ── Welcome: the setup guide the first time (and from the tray), what's
+   new after an update ── */
+let welcomeWin = null, setupBounds = null, setupTimer = null;
+function openWelcome(mode) {
+  if (alive(welcomeWin)) { welcomeWin.show(); welcomeWin.focus(); return; }
+  welcomeWin = new BrowserWindow({
+    width: 980, height: 600, frame: false, transparent: true, resizable: false, show: false, center: true, icon: ICON,
+    title: mode === 'first' ? 'Set up SCRP Overlay' : 'SCRP Overlay', backgroundColor: '#00000000', hasShadow: true,
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
+  });
+  if (mode === 'first') {
+    onTop(welcomeWin);                      // stays over the game while you set it up
+    welcomeWin.setContentProtection(true);  // and out of the screenshots that find the game's MDT and phone
+  }
+  welcomeWin.on('closed', () => { clearTimeout(setupTimer); welcomeWin = null; setupBounds = null; });
+  welcomeWin.loadFile(UI('welcome.html'), { query: { mode, version: app.getVersion() } });
+  welcomeWin.once('ready-to-show', () => welcomeWin.show());
+}
+ipcMain.on('welcome', (e, action) => {
+  if (!alive(welcomeWin) || e.sender !== welcomeWin.webContents) return;
+  welcomeWin.close();
+  if (action === 'settings') openSettings();
+});
+/* What the setup guide shows as done: signed in to the MDT (its sign-in
+   cookie for the department's site) and to the SCRP phone. */
+ipcMain.handle('setup-status', async e => {
+  if (!alive(welcomeWin) || e.sender !== welcomeWin.webContents) return null;
+  let mdt = false, phone = false;
+  try {
+    const url = config.department(settings.department).mdt;
+    const got = await session.defaultSession.cookies.get({ url, name: 'sessionToken' });
+    mdt = got.some(c => c.value);
+  } catch (x) { /* not signed in */ }
+  try { const who = await civClient().session(); phone = !!(who && who.signedIn); } catch (x) { /* not signed in */ }
+  return { mdt, phone };
+});
+/* Line up from the guide: it shrinks to a countdown at the top of the
+   screen for 5 seconds, so you can click back into the game and open its
+   MDT or phone, then the frame comes up. It comes back when that's done. */
+ipcMain.on('setup-line-up', (e, name) => {
+  if (!alive(welcomeWin) || e.sender !== welcomeWin.webContents || !config.DEVICES.includes(name) || lining || setupTimer) return;
+  setupBounds = welcomeWin.getBounds();
+  const area = screen.getDisplayMatching(setupBounds).workArea;
+  welcomeWin.setBounds({ x: Math.round(area.x + (area.width - 420) / 2), y: area.y + 12, width: 420, height: 96 });
+  setupTimer = setTimeout(() => {
+    setupTimer = null;
+    if (!alive(welcomeWin)) return;
+    lineUp(name);
+  }, 5000);
+});
+
+app.whenReady().then(() => {
+  const saved = readJson('overlay.json');
+  settings = config.withDefaults(saved);
+  if (!CAN_FOLLOW) settings.follow = false;
+  permissions();
+  registerHotkeys();
+  if (settings.inputHook) startHook();
+  const dept = config.department(settings.department);
+  if ((settings.alpr && dept.alpr) || (settings.callAlerts && dept.cad)) device('mdt');   // signed in and ready for ALPR and call alerts
+  setInterval(alprTick, alpr.POLL_MS);
+  setInterval(callTick, calls.POLL_MS);
+  startWatcher();
+  startNotices(false).catch(() => {});
+  // First run: a welcome, then Settings to pick a department. After an
+  // update: what's new.
+  const was = settings.lastVersion;
+  if (!saved) openWelcome('first');
+  else if (!was || updater.compareVersions(app.getVersion(), was) > 0) openWelcome('updated');
+  if (was !== app.getVersion()) { settings.lastVersion = app.getVersion(); save(); }
+  if (app.isPackaged || testEnv('SCRP_OVERLAY_UPDATE_BASE')) {
+    setTimeout(() => settings.autoUpdates && checkUpdate(true), 20000);
+    setInterval(() => settings.autoUpdates && checkUpdate(true), UPDATE_EVERY);
+  }
+});
+app.on('second-instance', openSettings);
+app.on('before-quit', () => { quitting = true; clearTimeout(pollTimer); client?.close(); });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => { /* keeps running in the tray */ });

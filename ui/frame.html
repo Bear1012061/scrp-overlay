@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Line up</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none;
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: #e6ecf5; }
+  #edge { position: absolute; inset: 0; border: 2px solid #c5a45d; background: rgba(197, 164, 93, .07); cursor: move; }
+  .g { position: absolute; pointer-events: none; }
+  .g.line { border-right: 1px dashed rgba(255, 214, 120, .9); border-bottom: 1px dashed rgba(255, 214, 120, .9); }
+  .g.slot { border: 1px dashed rgba(120, 220, 255, .95); border-radius: 3px; }
+  #corner { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; background: #c5a45d; cursor: nwse-resize; }
+  #card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92%, 340px); padding: 12px 14px;
+    background: rgba(11, 20, 34, .92); border: 1px solid #1f2f47; border-radius: 10px; cursor: move; }
+  #card h1 { font-size: 14px; margin: 0 0 6px; color: #c5a45d; }
+  #card p { margin: 0 0 6px; color: #b9c5d6; font-size: 12px; }
+  .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .btns button { font: inherit; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; color: #e6ecf5; background: #1f2f47; }
+  .btns .gap { flex: 1; }
+  .btns button.save { background: #c5a45d; color: #1a1405; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="edge"></div>
+<div id="guides"></div>
+<div id="card">
+  <h1 id="head">Line up</h1>
+  <p id="what"></p>
+  <p>If it's off, drag to move it and the gold corner to size it, until the dashed boxes sit on the game's. Arrow keys nudge it, + and - size it (hold Shift for bigger steps).</p>
+  <div class="btns"><button id="find">Find it</button><span class="gap"></span><button id="cancel">Cancel</button><button class="save" id="save">Save</button></div>
+</div>
+<div id="corner"></div>
+<script src="frame.js"></script>
+</body>
+</html>
