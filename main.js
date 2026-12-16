@@ -1861,7 +1861,9 @@ function openWelcome(mode) {
     welcomeWin.setContentProtection(true);  // and out of the screenshots that find the game's MDT and phone
   }
   welcomeWin.on('closed', () => { clearTimeout(setupTimer); welcomeWin = null; setupBounds = null; });
-  welcomeWin.loadFile(UI('welcome.html'), { query: { mode, version: app.getVersion() } });
+  let notes = [];
+  try { if (mode === 'updated') notes = require('./installer/changelog.json').find(c => c.version === app.getVersion())?.notes || []; } catch {}
+  welcomeWin.loadFile(UI('welcome.html'), { query: { mode, version: app.getVersion(), notes: JSON.stringify(notes) } });
   welcomeWin.once('ready-to-show', () => welcomeWin.show());
 }
 ipcMain.on('welcome', (e, action) => {

@@ -50,12 +50,10 @@
     document.title = title;
     $('title').textContent = title;
     $('lead').textContent = "Here's what's new.";
-    numbered([
-      ['Lookup and CAD in the game\'s MDT', 'Two new buttons on the game\'s MDT: run people and plates, and see your calls.'],
-      ['Call cards', 'A card pops up when you\'re put on a call or a priority 1 comes in.'],
-      ['Handheld radio', 'Tick it in the radio\'s KEYS window. Pick its size in Settings.'],
-      ['A setup guide', 'Run through setup again any time: right-click the tray icon, then Setup guide.'],
-    ]);
+    // This version's changelog notes, passed in by the app.
+    let notes = [];
+    try { notes = JSON.parse(q.get('notes') || '[]').filter(n => typeof n === 'string').slice(0, 8); } catch {}
+    numbered(notes.length ? notes.map(n => [n, '']) : [['A setup guide', 'Run through setup again any time: right-click the tray icon, then Setup guide.']]);
     $('go').textContent = 'Done';
     $('later').textContent = 'Open Settings';
     $('go').onclick = () => act('close');

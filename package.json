@@ -44,6 +44,7 @@
       "notices.js",
       "updater.js",
       "update-key.json",
+      "installer/changelog.json",
       "game.js",
       "preload-ui.js",
       "preload-radio.js",
