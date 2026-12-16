@@ -1115,7 +1115,7 @@ function sendState() {
 function openSettings() {
   if (alive(settingsWin)) { settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
-    width: 580, height: 760, minWidth: 460, minHeight: 500, show: false, icon: ICON, title: 'SCRP Overlay settings',
+    width: 860, height: 760, minWidth: 540, minHeight: 500, show: false, icon: ICON, title: 'SCRP Overlay settings',
     autoHideMenuBar: true, backgroundColor: '#0b1422',
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });

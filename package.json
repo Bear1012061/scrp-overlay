@@ -1,7 +1,7 @@
 {
   "name": "scrp-overlay",
   "productName": "SCRP Overlay",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "SCRP Overlay (test pilot): SCRP inside ERLC's MDT and phone, plus the radio",
   "main": "main.js",

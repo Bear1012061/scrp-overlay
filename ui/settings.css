@@ -1,0 +1,53 @@
+@font-face{font-family:Sora;src:url('../assets/fonts/sora-latin-400-normal.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Sora;src:url('../assets/fonts/sora-latin-600-normal.woff2') format('woff2');font-weight:600;font-display:swap}
+:root{--bg:#061b30;--panel:#0b2b49;--line:#27445e;--text:#fff;--muted:#bac8d5;--gold:#c5a45d;color-scheme:dark}
+body{margin:0;background:var(--bg);font:13px/1.6 Sora,'Segoe UI',sans-serif;color:var(--text)}
+button,input,select{font:inherit}
+.brand-header{min-height:86px;display:flex;align-items:center;gap:24px;padding:16px 28px;background:#072545;border-bottom:1px solid var(--line)}
+.brand-header img{object-fit:contain;max-width:60%;height:auto}
+.product{color:var(--gold);font-size:14px;font-weight:600;border-left:1px solid #53616b;padding-left:24px}
+.settings-shell{display:grid;grid-template-columns:174px minmax(0,1fr);min-height:calc(100vh - 119px)}
+.settings-nav{padding:24px 12px;background:#072545;border-right:1px solid var(--line)}
+.settings-nav button{display:block;width:100%;text-align:left;padding:11px 12px;margin-bottom:5px;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer}
+.settings-nav button:hover{background:#153654;color:white}
+.settings-nav button[aria-pressed=true]{color:#072545;background:var(--gold);font-weight:600}
+main{min-width:0;padding:26px 28px}
+.page-heading{margin-bottom:24px}
+.eyebrow{margin:0 0 5px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+h1{margin:0;font-size:25px;font-weight:600;letter-spacing:-.04em}
+#pageDescription{margin:6px 0 0;color:var(--muted)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+h2{font-size:14px;font-weight:600;margin:0 0 14px;color:white}
+h3{font-size:13px;margin:20px 0 8px}
+.row{display:flex;align-items:center;gap:10px;margin:12px 0}
+.row>span:first-child{width:100px;flex-shrink:0;color:var(--muted)}
+select,input[type=text],input[type=password],input[type=number]{flex:1;min-width:0;padding:9px 10px;background:var(--bg);color:white;border:1px solid #476078;border-radius:6px}
+input[type=number]{flex:0 0 68px;width:68px}
+input[type=checkbox]{accent-color:var(--gold);width:17px;height:17px;flex:0 0 17px;margin:0 3px 0 0}
+input[type=range]{accent-color:var(--gold);min-width:40px}
+input.key{flex:1;text-align:center;cursor:pointer}
+input.key.recording{border-color:var(--gold)}
+.btn{padding:9px 13px;border-radius:6px;border:1px solid #476078;background:#143856;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#204762}
+.btn.primary{background:var(--gold);color:#072545;border-color:var(--gold);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+button:disabled,input:disabled{opacity:.5;cursor:default}
+.note,ol,ul.notes{font-size:11px;line-height:1.7;color:var(--muted);margin:8px 0}
+ol,ul.notes{padding-left:20px}
+.good{color:#a4e0c0}.bad{color:#ffb4b4}
+.device{border-top:1px solid var(--line);padding-top:6px;margin-top:14px}
+.device .row{flex-wrap:wrap}
+.device .status{flex:1;min-width:120px;font-size:11px;color:var(--muted)}
+.reading{flex:1;font:11px/1.6 Consolas,monospace;color:var(--muted)}
+.setting-details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:600}
+.setting-details[open] summary{color:white;margin-bottom:12px}
+.bar{height:6px;background:var(--bg);border-radius:3px;overflow:hidden;display:none;margin:10px 0}
+.bar.on{display:block}.bar i{display:block;height:100%;background:var(--gold)}
+#upText{flex:1;font-size:12px}
+#invite{width:0}#inviteState{overflow-wrap:anywhere}
+.save-state{color:var(--muted);font-size:10px;margin:20px 0 0}
+.save-state.bad{color:#ffb4b4}
+[hidden]{display:none!important}
+@media(max-width:720px){.brand-header{padding:16px 22px}.settings-shell{display:block}.settings-nav{display:flex;flex-wrap:wrap;gap:4px;padding:10px 16px;border-right:0;border-bottom:1px solid var(--line)}.settings-nav button{width:auto;margin:0;padding:8px 10px;font-size:11px}main{padding:22px}.device .row>span:first-child{width:65px}}
+@media(prefers-reduced-motion:no-preference){.settings-page:not([hidden]){animation:appear .16s ease-out}@keyframes appear{from{opacity:.4;transform:translateY(3px)}}}

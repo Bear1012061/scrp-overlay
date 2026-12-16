@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.3.2",
+    "date": "2026-12-15",
+    "notes": [
+      "Refresh settings with the South Carolina wordmark, colors and Sora typography.",
+      "Organize settings into General, Game and alignment, Shortcuts, Notifications, Updates and Advanced.",
+      "Show save feedback and improve keyboard focus and narrow-window layout."
+    ]
+  },
+  {
     "version": "0.3.1",
     "date": "2026-12-15",
     "notes": [

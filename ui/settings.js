@@ -11,6 +11,25 @@ const ALPR_STATE = {
   error: "Couldn't reach the MDT. Trying again.",
 };
 let current = null;
+const pages = {
+  general: ['General', 'Your department, radio and work tablet.'],
+  game: ['Game & alignment', 'Connect the overlay to your in-game devices.'],
+  shortcuts: ['Shortcuts', 'Choose how you open each device.'],
+  notifications: ['Notifications', 'Choose which updates appear while you play.'],
+  updates: ['Updates', 'Your installed version and available updates.'],
+  advanced: ['Advanced', 'Global input, tester access and service addresses.'],
+};
+for (const button of document.querySelectorAll('[data-settings-page]')) {
+  button.addEventListener('click', () => {
+    const page = button.dataset.settingsPage;
+    for (const section of document.querySelectorAll('[data-page]')) section.hidden = section.dataset.page !== page;
+    for (const item of document.querySelectorAll('[data-settings-page]')) item.setAttribute('aria-pressed', String(item === button));
+    $('pageTitle').textContent = pages[page][0];
+    $('pageDescription').textContent = pages[page][1];
+    window.scrollTo(0, 0);
+  });
+}
+
 
 function el(tag, attrs, text) {
   const n = document.createElement(tag);
@@ -140,7 +159,19 @@ $('activate').onclick = async () => {
   $('invite').value = '';
   $('inviteState').textContent = await window.overlay.invite(link) ? 'Access confirmed. Restart SCRP Overlay.' : 'Check your SCRP invite link.';
 };
-const save = next => window.overlay.save(next).then(render);
+const save = async next => {
+  $('saveState').textContent = 'Saving…';
+  $('saveState').classList.remove('bad');
+  try {
+    const state = await window.overlay.save(next);
+    render(state);
+    $('saveState').textContent = 'All changes saved.';
+    return state;
+  } catch {
+    $('saveState').textContent = 'Could not save. Try your change again.';
+    $('saveState').classList.add('bad');
+  }
+};
 $('phonePreset').onclick = () => save({ autoPhoneHdr: false, hdrBoost: 2.45 });
 $('phoneReset').onclick = () => save({ autoPhoneHdr: false, hdrBoost: 1 });
 const hdrDisplay = matchMedia('(dynamic-range: high)');
