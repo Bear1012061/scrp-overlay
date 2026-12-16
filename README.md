@@ -102,8 +102,6 @@ This verifies the installer against the update key. It does not attest to publis
 
 ## Using it
 
-If SCRP sends you an access link, enter it in Settings under Advanced, then restart. The app keeps the site's session cookie locally.
-
 
 | Key | |
 |---|---|

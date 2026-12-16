@@ -4,6 +4,7 @@
     "date": "2026-12-16",
     "notes": [
       "Settings use plainer wording throughout.",
+      "No access link needed. The phone, CivOps and updates work right after installing.",
       "Detection numbers are tucked under Fine-tune detection, and turn green again when they match."
     ]
   },

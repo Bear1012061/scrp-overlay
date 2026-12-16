@@ -20,7 +20,7 @@ const pages = {
   shortcuts: ['Shortcuts', 'Choose how you open each device.'],
   notifications: ['Notifications', 'Choose which updates appear while you play.'],
   updates: ['Updates', 'Your installed version and available updates.'],
-  advanced: ['Advanced', 'Access link and site addresses.'],
+  advanced: ['Advanced', 'Site addresses.'],
 };
 for (const button of document.querySelectorAll('[data-settings-page]')) {
   button.addEventListener('click', () => {
@@ -164,11 +164,6 @@ function renderDevice(box, state) {
 }
 
 $('autoPhoneHdr').onchange = e => save({ autoPhoneHdr: e.target.checked });
-$('activate').onclick = async () => {
-  const link = $('invite').value.trim();
-  $('invite').value = '';
-  $('inviteState').textContent = await window.overlay.invite(link) ? 'Done. Restart SCRP Overlay.' : "That link didn't work. Check it and try again.";
-};
 const save = async next => {
   $('saveState').textContent = 'Saving…';
   $('saveState').classList.remove('bad');

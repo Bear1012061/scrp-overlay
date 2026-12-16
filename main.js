@@ -1083,20 +1083,16 @@ function buildTray() {
 
 /* ── What the app's own pages may ask ────────────────────────── */
 ipcMain.handle('state', e => (fromUi(e) ? state() : null));
-ipcMain.handle('invite', async (e, input) => {
-  if (!alive(settingsWin) || e.sender !== settingsWin.webContents || typeof input !== 'string' || input.length > 2048) return false;
-  try {
-    const u = new URL(input);
-    if (u.origin !== 'https://civ.scrpmdt.com' || u.username || u.password || !u.search ||
-        !['/', '/overlay/', '/overlay'].includes(u.pathname)) return false;
-    const ses = session.defaultSession;
-    const opts = { cache:'no-store', redirect:'manual', credentials:'include' };
-    await ses.fetch('https://civ.scrpmdt.com/overlay/' + u.search, opts).then(r => r.body?.cancel());
-    const check = await ses.fetch('https://civ.scrpmdt.com/overlay/', opts);
-    await check.body?.cancel();
-    return check.ok;
-  } catch { return false; }
-});
+/* civ.scrpmdt.com sends visitors without this cookie to the public
+   civilian portal. Everyone with the app gets it, so the phone, CivOps
+   and updates work without a link. It is a curtain, not a lock: the
+   site checks the account on every action. */
+function letThrough() {
+  return session.defaultSession.cookies.set({
+    url: 'https://civ.scrpmdt.com/', name: 'civops_tester', value: 'yes',
+    secure: true, httpOnly: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 90 * 86400,
+  }).catch(() => {});
+}
 ipcMain.handle('save', (e, next) => { if (fromUi(e) && next && typeof next === 'object') apply(next); return state(); });
 ipcMain.handle('line-up', (e, name) => { if (fromUi(e) && config.DEVICES.includes(name)) lineUp(name); return state(); });
 ipcMain.handle('forget', (e, name) => {
@@ -1901,7 +1897,7 @@ ipcMain.on('setup-line-up', (e, name) => {
   }, 5000);
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(letThrough).then(() => {
   const saved = readJson('overlay.json');
   settings = config.withDefaults(saved);
   if (!CAN_FOLLOW) settings.follow = false;

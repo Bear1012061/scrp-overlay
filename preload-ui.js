@@ -10,7 +10,6 @@ contextBridge.exposeInMainWorld('overlay', {
   radioSettings: change => ipcRenderer.invoke('radio-settings', change),
   systemPermissions: () => ipcRenderer.invoke('system-permissions'),
   state: () => ipcRenderer.invoke('state'),
-  invite: input => ipcRenderer.invoke('invite', input),
   save: next => ipcRenderer.invoke('save', next),
   lineUp: device => ipcRenderer.invoke('line-up', device),
   forget: device => ipcRenderer.invoke('forget', device),
