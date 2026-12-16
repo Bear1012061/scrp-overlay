@@ -28,9 +28,9 @@
 <div class="settings-page" data-page="general"><section>
   <h2>MDT</h2>
   <label class="row"><span>Department</span><select id="department"></select></label>
-  <label class="row"><input type="checkbox" id="alpr"> Show ALPR hits over the game while the MDT is closed</label>
+  <label class="row"><input type="checkbox" id="alpr"> Show plate reader (ALPR) hits while the MDT is closed</label>
   <p class="note" id="alprState"></p>
-  <label class="row"><input type="checkbox" id="callAlerts"> Show a card when I'm put on a call, or a P1 comes in</label>
+  <label class="row"><input type="checkbox" id="callAlerts"> Alert me when I'm put on a call or a priority 1 call comes in</label>
   <p class="note" id="callNote">Click it to open the call in the CAD tab. Not while the MDT or the CAD tab is open.</p>
 </section>
 
@@ -38,7 +38,7 @@
   <h2>Work tablet</h2>
   <label class="row"><input type="checkbox" id="tabletButton"> Show the tablet's button after the game's tools</label>
   <p class="note" id="hotbarState"></p>
-  <p class="note">For business staff: orders, the service desk and stock, from CivOps. Give it a hotkey above if you like.</p>
+  <p class="note">For business staff: orders, the service desk and stock, from CivOps. You can also give it a key under Shortcuts.</p>
 </section></div>
 <div class="settings-page" data-page="game" hidden><section>
   <h2>Game connection</h2>
@@ -48,36 +48,36 @@
 
   <p class="note" id="followNote" data-text="Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.">Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.</p>
   <details class="setting-details"><summary>Brightness &amp; HDR</summary>
-  <label class="row" id="autoRow"><input type="checkbox" id="autoPhoneHdr"> Match the in-game phone automatically on Windows</label>
+  <label class="row" id="autoRow"><input type="checkbox" id="autoPhoneHdr"> Match the game's phone brightness automatically</label>
   <label class="row"><span>Phone brightness</span><input type="range" id="hdrBoost" min="1" max="4" step="0.05" style="flex:1"><b id="hdrBoostValue" style="width:44px;text-align:right"></b></label>
   <label class="row"><span>MDT brightness</span><input type="range" id="mdtHdrBoost" min="1" max="4" step="0.05" style="flex:1"><b id="mdtHdrBoostValue" style="width:44px;text-align:right"></b></label>
-  <p class="note">1× keeps the original colors. These controls only affect HDR displays. Auto HDR in Roblox is separate. Embedded sites keep their own brightness.</p>
-  <button class="btn" id="phonePreset">Try 2.45× on phone</button> <button class="btn" id="phoneReset">Reset phone to 1×</button>
+  <p class="note">Only for HDR screens. If the SCRP MDT or phone looks dim next to the game, turn it up. 1× is normal.</p>
+  <button class="btn" id="phonePreset">Make the phone brighter</button> <button class="btn" id="phoneReset">Reset the phone</button>
   </details>
-  <h3>Device alignment</h3>
-  <p class="note">Match score / sensitivity threshold. Green means the score is at or below the threshold. Lower the threshold to reduce false matches.</p>
+  <h3>Line up the MDT and phone</h3>
+  <p class="note">Do this once so the overlay knows where the game's MDT and phone are on your screen.</p>
   <div class="device" data-device="mdt"></div>
   <div class="device" data-device="phone"></div>
-  <details class="setting-details"><summary>How to line up a device</summary><ol>
+  <details class="setting-details"><summary>How to line up</summary><ol>
     <li>In game, open the MDT (any page), or the phone on its home screen.</li>
     <li>Click Line up and drag the frame until its dashed boxes sit on the game's buttons or apps.</li>
     <li>Click Save. Look for the SCRP button on the MDT or the SCRP app on the phone.</li>
   </ol></details>
 </section></div>
 <div class="settings-page" data-page="permissions" hidden>
-<section><h2>Screen capture</h2>
-<label class="row"><input type="checkbox" id="follow"> Follow Roblox</label>
-<p class="note">Only the Roblox Player window is captured. Capture pauses when another app takes focus. Desktop and other-app capture are disabled. Alignment also uses only Roblox.</p>
+<section><h2>Seeing the game</h2>
+<label class="row"><input type="checkbox" id="follow"> Let the overlay see the Roblox window</label>
+<p class="note">This is how SCRP knows when the game's MDT or phone is open. It only looks at the Roblox window, never your desktop or other apps, and stops while another app is in front.</p>
 <p class="note" id="privacyState"></p></section>
 <section><h2>Microphone</h2>
-<label class="row"><input type="checkbox" id="radioMic"> Allow radio transmission</label>
-<label class="row"><input type="checkbox" id="phoneMic"> Allow phone voice calls</label>
-<p class="note">Turning these off stops access and reloads the affected page. Text calls remain available. Windows microphone permission is also required.</p>
+<label class="row"><input type="checkbox" id="radioMic"> Let the radio use my microphone</label>
+<label class="row"><input type="checkbox" id="phoneMic"> Let the phone use my microphone for voice calls</label>
+<p class="note">Turning one off cuts the microphone right away. Text 911 still works. Windows also has to allow SCRP Overlay to use the microphone.</p>
 <button class="btn" type="button" id="systemPermissions">Windows microphone settings</button></section>
-<section><h2>Global input</h2>
-<label class="row"><input type="checkbox" id="inputHook"> Allow global keys and game clicks</label>
-<p class="note">Off stops the keyboard and mouse hook immediately. Panel shortcuts still work.</p></section>
-<p class="note">These permissions apply to this device. Your SCRP account roles determine which channels and records you can use.</p></div>
+<section><h2>Keys and clicks while you play</h2>
+<label class="row"><input type="checkbox" id="inputHook"> Let radio keys and SCRP buttons work while Roblox is in front</label>
+<p class="note">Turning this off stops it right away. The MDT, phone, radio and tablet shortcuts still work.</p></section>
+<p class="note">These only apply to this computer. What you can see in SCRP still depends on your account.</p></div>
 <div class="settings-page" data-page="radio" hidden>
 <section><h2>Radio</h2>
 <label class="row"><input type="checkbox" id="radioEnabled"> Enable the radio</label>
@@ -88,15 +88,15 @@
 <section><h2>Audio &amp; transmission</h2>
 <label class="row"><span>Volume</span><input type="range" id="radioVolume" min="0" max="150" step="1"><output id="radioVolumeValue"></output></label>
 <label class="row"><span>Talk mode</span><select id="radioMode"><option value="hold">Hold to talk</option><option value="tap">Tap to talk</option><option value="open">Open microphone</option></select></label>
-<label class="row"><input type="checkbox" id="radioAutoStop"> Stop tap / toggle talk after silence</label>
+<label class="row"><input type="checkbox" id="radioAutoStop"> Stop tap-to-talk when you go quiet</label>
 <label class="row"><input type="checkbox" id="radioLimiter"> Limit loud voices</label>
 <label class="row"><input type="checkbox" id="radioRxBeep"> Play a receive beep</label>
 <label class="row"><input type="checkbox" id="radioPanicAlarm"> Play panic alarms</label>
-<label class="row"><input type="checkbox" id="radioMediaKeys"> Enable headset media keys</label>
-<p class="note">Headset keys are used when radio shortcut keys are disabled.</p></section>
+<label class="row"><input type="checkbox" id="radioMediaKeys"> Use headset buttons</label>
+<p class="note">Headset buttons only work when radio keys are off.</p></section>
 <section><h2>Radio keys</h2>
-<label class="row"><input type="checkbox" id="radioKeys"> Enable radio shortcut keys</label>
-<p class="note">Select a field, then press a key or a middle/side mouse button. Escape cancels. Backspace clears it. Recording pauses radio shortcuts.</p>
+<label class="row"><input type="checkbox" id="radioKeys"> Use radio keys</label>
+<p class="note">Click a box, then press a key or a middle or side mouse button. Esc cancels, Backspace clears it.</p>
 <div id="radioKeyFields"></div></section></div>
 <div class="settings-page" data-page="shortcuts" hidden><section>
   <h2>Hotkeys</h2>
@@ -113,7 +113,7 @@
   <label class="row"><input type="checkbox" id="quietMdt"> Not while the game's MDT is open</label>
   <label class="row"><input type="checkbox" id="staffAlerts"> Tell me about new orders and low stock at businesses I work at</label>
   <p class="note">Orders, tip replies, warrant requests, new citations and your CivOps inbox, once you've signed in on the phone. Pull down from the top of the SCRP phone to see recent ones, including any that came while the MDT was open.</p>
-  <div class="row"><button class="btn" id="noticeTest">Show a test notification</button></div>
+  <div class="row"><button class="btn" id="noticeTest">Show an example</button></div>
 </section></div>
 <div class="settings-page" data-page="updates" hidden><section>
   <h2>Software updates</h2>
@@ -123,13 +123,13 @@
   <ul class="notes" id="upNotes"></ul>
 </section></div>
 <div class="settings-page" data-page="advanced" hidden><section>
-  <h2>Tester access</h2>
-  <label class="row"><span>Invite link</span><input type="password" autocomplete="off" id="invite"><button class="btn" id="activate" type="button">Apply</button></label>
-  <p class="note" role="status" id="inviteState">Use the private SCRP link once on a new install.</p>
-  <h2>Addresses</h2>
+  <h2>Access link</h2>
+  <label class="row"><span>Link</span><input type="password" autocomplete="off" id="invite"><button class="btn" id="activate" type="button">Apply</button></label>
+  <p class="note" role="status" id="inviteState">Only needed if SCRP sent you one.</p>
+  <h2>Site addresses</h2>
   <label class="row"><span>Phone</span><input type="text" id="phoneUrl" spellcheck="false"></label>
   <label class="row"><span>Radio</span><input type="text" id="radioUrl" spellcheck="false"></label>
-  <p class="note">SCRP sites only. Leave these alone unless you're testing.</p>
+  <p class="note">Only change these if SCRP staff ask you to.</p>
 </section></div>
   <p class="save-state" id="saveState" role="status">Changes save automatically.</p>
 </main></div>

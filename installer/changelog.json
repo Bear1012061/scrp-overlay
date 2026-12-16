@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.3.4",
+    "date": "2026-12-16",
+    "notes": [
+      "Settings use plainer wording throughout.",
+      "Detection numbers are tucked under Fine-tune detection, and turn green again when they match."
+    ]
+  },
+  {
     "version": "0.3.3",
     "date": "2026-12-15",
     "notes": [

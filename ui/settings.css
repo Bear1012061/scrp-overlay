@@ -38,7 +38,7 @@ ol,ul.notes{padding-left:20px}
 .device{border-top:1px solid var(--line);padding-top:6px;margin-top:14px}
 .device .row{flex-wrap:wrap}
 .device .status{flex:1;min-width:120px;font-size:11px;color:var(--muted)}
-.reading{flex:1;font:11px/1.6 Consolas,monospace;color:var(--muted)}
+.reading{flex:1;font:11px/1.6 Consolas,monospace;color:var(--muted)}.reading.good{color:#a4e0c0}
 .setting-details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
 summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:600}
 .setting-details[open] summary{color:white;margin-bottom:12px}

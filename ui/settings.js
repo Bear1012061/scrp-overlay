@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const NAMES = { mdt: 'MDT', phone: 'Phone', radio: 'Radio', tablet: 'Tablet' };
+const LOWER = { mdt: 'MDT', phone: 'phone' };
 const ALPR_STATE = {
   off: 'Off.',
   mdt: 'The MDT is open, so it shows hits itself.',
@@ -14,12 +15,12 @@ let current = null;
 const pages = {
   general: ['General', 'Your department and overlay features.'],
   radio: ['Radio', 'Audio, transmission and radio keys in one place.'],
-  permissions: ['Permissions', 'Control capture, microphone access and global input.'],
+  permissions: ['Permissions', 'What the overlay can see, hear and respond to.'],
   game: ['Game & alignment', 'Connect the overlay to your in-game devices.'],
   shortcuts: ['Shortcuts', 'Choose how you open each device.'],
   notifications: ['Notifications', 'Choose which updates appear while you play.'],
   updates: ['Updates', 'Your installed version and available updates.'],
-  advanced: ['Advanced', 'Global input, tester access and service addresses.'],
+  advanced: ['Advanced', 'Access link and site addresses.'],
 };
 for (const button of document.querySelectorAll('[data-settings-page]')) {
   button.addEventListener('click', () => {
@@ -68,19 +69,19 @@ function render(state) {
     ? "Couldn't use the hotkey for " + state.hotkeyFailures.map(n => NAMES[n]).join(' and ') + '. Another app has it, or two panels share it.'
     : '';
 
-  const capture = state.lining ? 'Calibration' : !s.follow || state.watch === 'off' ? 'Off' : state.windows ? ({paused:'Waiting for Roblox', unavailable:'Roblox capture unavailable', ok:'Roblox window only'}[state.watch] || 'Starting') : state.watch === 'failed' ? 'Snapshots' : 'Display stream';
-  $('privacyState').textContent = 'Capture · ' + capture + '  /  Global input · ' + (state.hookRunning ? 'On' : 'Off');
+  const capture = state.lining ? 'lining up' : !s.follow || state.watch === 'off' ? 'off' : state.windows ? ({paused:'waiting for Roblox', unavailable:"can't see Roblox", ok:'watching the Roblox window'}[state.watch] || 'starting') : state.watch === 'failed' ? 'taking snapshots' : 'watching the screen';
+  $('privacyState').textContent = 'Right now: ' + capture + '. Keys and clicks: ' + (state.hookRunning ? 'on' : 'off') + '.';
   $('autoRow').style.display = state.windows ? '' : 'none';
   $('autoPhoneHdr').checked = !!s.autoPhoneHdr;
   $('systemPermissions').hidden = !state.windows;
   $('follow').checked = s.follow;
   $('follow').disabled = !state.canFollow;
-  $('followNote').textContent = state.windows ? 'Windows captures only the Roblox Player window. Switching to another app pauses matching. Keep Roblox visible during lineup.' : 'Automatic game matching is available on Windows only. Other systems use standalone panels.';
+  $('followNote').textContent = state.windows ? 'Keep Roblox on screen while you line up.' : 'Finding the game\'s MDT and phone only works on Windows. Here, the MDT, phone and radio open as their own windows.';
   for (const id of ['radioEnabled','radioKeys','radioMic','phoneMic','autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton']) $(id).checked = s[id];
   $('quietMdt').disabled = !s.notify;
-  $('hotbarState').textContent = !s.screens.phone ? "Line up the phone below first; that also finds the game's tools."
-    : s.hotbar ? (state.seen.hotbar ? "Found the game's tools. They're showing now." : "Found the game's tools. They're hidden right now.")
-    : "Couldn't find the game's tools when the phone was lined up. Line it up again with the tool bar showing at the bottom.";
+  $('hotbarState').textContent = !s.screens.phone ? "Line up the phone first (Game & alignment). That also finds the game's tool bar."
+    : s.hotbar ? (state.seen.hotbar ? "Found the game's tool bar. It's showing now." : "Found the game's tool bar. It's hidden right now.")
+    : "Couldn't find the game's tool bar when the phone was lined up. Line it up again with the tool bar showing at the bottom.";
   for (const id of ['hdrBoost', 'mdtHdrBoost']) {
     if (document.activeElement !== $(id)) $(id).value = s[id];
     $(id + 'Value').textContent = (id === 'hdrBoost' && state.windows && s.autoPhoneHdr && s.follow ? state.autoWhite : s[id]) + '×';
@@ -96,7 +97,7 @@ const LANDMARKS = {
 };
 
 function scoreText(label, score, threshold) {
-  return label + (score == null ? ' · no reading' : ' · ' + score.toFixed(1) + ' / ' + threshold);
+  return label + (score == null ? ': not on screen' : ': ' + score.toFixed(1) + ' (needs ' + threshold + ' or less)');
 }
 
 function renderDevice(box, state) {
@@ -105,7 +106,7 @@ function renderDevice(box, state) {
   if (state.lining === name) status = 'Lining up…';
   else if (lined) {
     const open = name === 'mdt' ? state.seen.mdtOpen : state.seen.phoneOpen;
-    status = !s.follow ? 'Lined up.' : open ? `Lined up. The game's ${NAMES[name]} is open.` : `Lined up. The game's ${NAMES[name]} is closed.`;
+    status = !s.follow ? 'Lined up.' : open ? `Lined up. The game's ${LOWER[name]} is open.` : `Lined up. The game's ${LOWER[name]} is closed.`;
   }
   // Changes to live scores should never replace the control being edited.
   const fields = LANDMARKS[name].filter(([lm]) => s.learned[lm]);
@@ -136,8 +137,12 @@ function renderDevice(box, state) {
     row.append(forget);
   }
   box.append(row);
-
+  if (!fields.length) return;
   /* The readings behind "open": lower is closer to what was learned. */
+  const tune = el('details', { class: 'setting-details' });
+  tune.append(el('summary', {}, 'Fine-tune detection'),
+    el('p', { class: 'note' }, "Only if the SCRP button shows up at the wrong time. If it shows when the game's " + LOWER[name] + " is closed, lower the number. If it doesn't show when it's open, raise it. Green means it's matching now."));
+  box.append(tune);
   for (const [lm, label] of fields) {
     const l = s.learned[lm];
     const d = state.diff[lm];
@@ -145,16 +150,16 @@ function renderDevice(box, state) {
     r.append(el('span', {}, ''));
     const reading = el('span', { class: 'reading' }, scoreText(label, d, l.threshold));
     if (d != null && d <= l.threshold) reading.classList.add('good');
-    const t = el('input', { type: 'number', min: '1', max: '127', step: '1', title: 'How close a match counts' });
+    const t = el('input', { type: 'number', min: '1', max: '127', step: '1', title: 'Lower is stricter' });
     t.dataset.landmark = lm;
-    t.setAttribute('aria-label', label + ' threshold');
+    t.setAttribute('aria-label', label + ' match limit');
     t.value = l.threshold;
     t.addEventListener('change', () => {
       if (!t.value || !t.validity.valid) { t.value = current.settings.learned[lm].threshold; return; }
       window.overlay.threshold(lm, t.value).then(render);
     });
     r.append(reading, t);
-    box.append(r);
+    tune.append(r);
   }
 }
 
@@ -162,7 +167,7 @@ $('autoPhoneHdr').onchange = e => save({ autoPhoneHdr: e.target.checked });
 $('activate').onclick = async () => {
   const link = $('invite').value.trim();
   $('invite').value = '';
-  $('inviteState').textContent = await window.overlay.invite(link) ? 'Access confirmed. Restart SCRP Overlay.' : 'Check your SCRP invite link.';
+  $('inviteState').textContent = await window.overlay.invite(link) ? 'Done. Restart SCRP Overlay.' : "That link didn't work. Check it and try again.";
 };
 const save = async next => {
   $('saveState').textContent = 'Saving…';
@@ -297,7 +302,7 @@ function renderUpdate(u) {
     available: `Version ${latest.version} is ready. You have ${u.current}.`,
     downloading: `Downloading version ${latest.version}… ${Math.round((u.progress || 0) * 100)}%`,
     installing: 'Installing. SCRP Overlay closes and opens again on its own.',
-    error: { signature: 'Update blocked. The release signature is missing or invalid.', check: "Couldn't check for updates. Try again in a bit.", download: "The download didn't finish. Try again.", checksum: "The download didn't come through right. Try again." }[u.error] || 'Something went wrong. Try again.',
+    error: { signature: "This update couldn't be confirmed as coming from SCRP, so it wasn't installed.", check: "Couldn't check for updates. Try again in a bit.", download: "The download didn't finish. Try again.", checksum: "The download didn't come through right. Try again." }[u.error] || 'Something went wrong. Try again.',
   };
   text.textContent = say[u.state] || say.idle;
   text.className = u.state === 'available' ? 'good' : u.state === 'error' ? 'bad' : '';

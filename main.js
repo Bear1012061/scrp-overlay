@@ -1,5 +1,5 @@
 'use strict';
-/* SCRP Overlay (test pilot).
+/* SCRP Overlay.
 
    SCRP inside the game's own MDT and phone. Once the player has lined them
    up (Settings), an SCRP button sits in the free slot of the game's MDT
@@ -1741,7 +1741,7 @@ const selfUpdates = () => {
 const canInstall = () => !!update.latest && update.latest.key === UPDATE_KEY && selfUpdates();
 const updateView = () => ({ current: app.getVersion(), ...update, canInstall: canInstall() });
 function sendUpdate() { if (alive(settingsWin)) settingsWin.webContents.send('update', updateView()); }
-// The download lives with CivOps, behind its tester curtain.
+// The download lives on civ.scrpmdt.com.
 const updateUrl = page => UPDATE_BASE() + '/' + page;
 async function checkUpdate(quiet) {
   if (['checking', 'downloading', 'installing'].includes(update.state)) return updateView();
