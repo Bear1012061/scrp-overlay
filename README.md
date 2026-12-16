@@ -28,7 +28,7 @@ Windows app (with Mac and Linux builds) that puts SCRP inside ERLC's own MDT and
   opened. Orders on their way are checked every 20 seconds, the rest every
   minute or two. Cards can be switched off in Settings (on by default),
   and by default they wait while the game's MDT is open (they still go on
-  the lock screen). Settings has a button to show a test one.
+  the lock screen). Settings has a button to show an example.
 * **Lock screen**: tap the handle, scroll down at the top, or pull down to see recent
   notifications. Tap one to open it, × to clear it; swipe up or Escape to
   close.
