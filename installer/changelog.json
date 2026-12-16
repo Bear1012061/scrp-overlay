@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.3.1",
+    "date": "2026-12-15",
+    "notes": [
+      "Update the bundled Electron runtime and Windows build tools.",
+      "Keep signed update verification and game-window capture."
+    ]
+  },
+  {
     "version": "0.3.0",
     "date": "2026-12-15",
     "notes": [

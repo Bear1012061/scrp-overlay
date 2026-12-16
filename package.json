@@ -1,7 +1,7 @@
 {
   "name": "scrp-overlay",
   "productName": "SCRP Overlay",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "SCRP Overlay (test pilot): SCRP inside ERLC's MDT and phone, plus the radio",
   "main": "main.js",
@@ -22,8 +22,8 @@
     "uiohook-napi": "^1.5.4"
   },
   "devDependencies": {
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "jimp": "^1.7.0"
   },
   "build": {
@@ -105,5 +105,8 @@
     },
     "publish": null
   },
-  "author": "SCRP"
+  "author": "SCRP",
+  "overrides": {
+    "tar": "^8.0.2"
+  }
 }
