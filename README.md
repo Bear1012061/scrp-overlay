@@ -58,10 +58,10 @@ Windows app (with Mac and Linux builds) that puts SCRP inside ERLC's own MDT and
   haven't looked at yet. Calls that were already there when the app started
   don't alert, nor do ones you attached yourself. Off in Settings.
 
-The MDT and phone are ordinary windows over Roblox. On Windows, game.js asks the local game.exe helper to capture the Roblox Player window with Windows Graphics Capture. It pauses when another app takes focus. macOS uses display capture, including other visible apps. Linux uses standalone windows. Disable it in Settings to stop automatic capture.
+The MDT and phone are ordinary windows over Roblox. On Windows, game.js asks the local game.exe helper to capture the Roblox Player window with Windows Graphics Capture. It pauses when another app takes focus. macOS and Linux use standalone windows. Desktop capture is disabled on every platform. Disable it in Settings to stop automatic capture.
 Manual calibration still takes screenshots. Settings shows the current
 capture and global input states. Turn off global radio keys and game button
-tracking and restart to disable the keyboard and mouse hook. This also
+tracking in Permissions to disable the keyboard and mouse hook immediately. This also
 disables following phone drags and handing clicks back to the game.
 Panel shortcuts still work. Automatic update checks have a separate switch.
 
@@ -79,6 +79,8 @@ After that it lives in the tray. Click the tray icon for Settings, or
 right-click it for the menu. After an update it shows what's new once.
 
 `npm test` runs the checks. Hosted services require separate access.
+
+Settings includes radio audio, talk mode, keys, appearance and app permissions. Existing radio preferences are imported when the radio loads. The radio KEYS button opens the same Settings page. Microphone and global-input toggles take effect immediately. App permissions never grant server roles.
 
 ### Windows releases
 
@@ -120,7 +122,7 @@ ours opens on its own where the game's would be.
 Sign in once in each panel. Sign-ins are kept between runs. The radio keeps
 playing when its panel is hidden.
 
-**Handheld radio:** tick "Handheld radio look" in the radio's KEYS window
+**Handheld radio:** choose Handheld under Settings, Radio, Appearance
 for a portable radio instead of the usual layout (the usual one stays the
 default). Everything works the same, hotkeys included. The window becomes
 see-through around the radio; drag it by its body. On the radio: the
@@ -130,7 +132,7 @@ on the left side is talk, the three keys under the screen are SLNT, the
 talk mode and MENU (the KEYS window), the pad's up and down change channel,
 left and right change volume, and its middle or the list key shows every
 channel. The LED on top goes green when someone talks and red when you do.
-Settings › Radio sets its size (small, medium or large).
+Settings, Radio sets its size (small, medium or large).
 It's only offered in the app (`radio/handheld.js` and `handheld.css` on
 the test site); the radio in a browser doesn't change.
 

@@ -3,10 +3,14 @@
    the computer, and the window buttons. Nothing else crosses over. */
 const { contextBridge, ipcRenderer } = require('electron');
 
-const ACTIONS = ['ptt', 'toggle', 'next', 'prev', 'volUp', 'volDown', 'mute'];
+let globalKeys = true;
+ipcRenderer.on('radio-global-keys',(_e,on)=>{ globalKeys=!!on; window.dispatchEvent(new Event('scrp-global-keys-changed')); });
+const ACTIONS = ['ptt', 'toggle', 'next', 'prev', 'volUp', 'volDown', 'mute', 'panic'];
 const clean = key => (key && typeof key === 'object' ? { kind: key.kind, code: key.code, button: key.button } : null);
 
 contextBridge.exposeInMainWorld('radioDesktop', {
+  openSettings() { ipcRenderer.send('radio-open-settings'); },
+  globalKeysEnabled() { return globalKeys; },
   /* Every hotkey: {action, down}. */
   onHotkey(cb) { ipcRenderer.on('hotkey', (_e, ev) => { if (ev && ACTIONS.includes(ev.action)) cb({ action: ev.action, down: !!ev.down }); }); },
   setHotkeys(map) {

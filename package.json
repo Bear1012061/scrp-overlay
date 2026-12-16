@@ -1,7 +1,7 @@
 {
   "name": "scrp-overlay",
   "productName": "SCRP Overlay",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "SCRP Overlay (test pilot): SCRP inside ERLC's MDT and phone, plus the radio",
   "main": "main.js",
@@ -50,7 +50,10 @@
       "preload-watch.js",
       "ui/**",
       "assets/**",
-      "package.json"
+      "package.json",
+      "radio-settings.js",
+      "!ui/watch.html",
+      "!ui/watch.js"
     ],
     "win": {
       "target": "nsis",

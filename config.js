@@ -53,6 +53,11 @@ const DEFAULTS = {
   callAlerts: true,   // a card when you're put on a call, or a P1 comes in (police departments)
   autoUpdates: true,
   inputHook: true,
+  radioEnabled: true,
+  radioKeys: true,
+  radioMic: true,
+  phoneMic: true,
+  radioPreferences: null,
   follow: true,   // put SCRP into the game's MDT and phone once lined up
   screens: {},    // 'mdt' | 'phone' → the game's device screen, {x, y, width, height}
   bounds: {},     // 'radio', 'radioHandheld' → where it was left
@@ -126,12 +131,13 @@ function withDefaults(saved) {
   const out = JSON.parse(JSON.stringify(DEFAULTS));
   if (DEPARTMENTS.some(d => d.key === s.department)) out.department = s.department;
   for (const k of ['phoneUrl', 'radioUrl']) if (isScrpUrl(s[k])) out[k] = s[k];
-  for (const k of ['autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton']) if (typeof s[k] === 'boolean') out[k] = s[k];
   if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
   const hb = s.hotbar;
   if (hb && typeof hb === 'object' && [hb.x, hb.y, hb.d].every(v => typeof v === 'number' && Number.isFinite(v)) && hb.d >= 16 && hb.d <= 400) {
     out.hotbar = { x: Math.round(hb.x), y: Math.round(hb.y), d: Math.round(hb.d) };
   }
+  if (s.radioPreferences) out.radioPreferences = require('./radio-settings').preferences(s.radioPreferences);
   const hk = s.hotkeys || {};
   for (const p of PANELS) if (hk[p] === '' || validHotkey(hk[p])) out.hotkeys[p] = hk[p];
   for (const d of DEVICES) { const b = cleanBounds((s.screens || {})[d], 100); if (b) out.screens[d] = b; }

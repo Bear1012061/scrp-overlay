@@ -12,7 +12,9 @@ const ALPR_STATE = {
 };
 let current = null;
 const pages = {
-  general: ['General', 'Your department, radio and work tablet.'],
+  general: ['General', 'Your department and overlay features.'],
+  radio: ['Radio', 'Audio, transmission and radio keys in one place.'],
+  permissions: ['Permissions', 'Control capture, microphone access and global input.'],
   game: ['Game & alignment', 'Connect the overlay to your in-game devices.'],
   shortcuts: ['Shortcuts', 'Choose how you open each device.'],
   notifications: ['Notifications', 'Choose which updates appear while you play.'],
@@ -27,6 +29,7 @@ for (const button of document.querySelectorAll('[data-settings-page]')) {
     $('pageTitle').textContent = pages[page][0];
     $('pageDescription').textContent = pages[page][1];
     window.scrollTo(0, 0);
+    if (page === 'radio') window.overlay.radioSettings({refresh:true}).then(s=>s && render(s)).catch(()=>{});
   });
 }
 
@@ -55,6 +58,7 @@ function render(state) {
   $('callAlerts').disabled = !hasCad;
   $('callNote').textContent = hasCad ? 'Click it to open the call in the CAD tab. Not while the MDT or the CAD tab is open.' : 'This department has no CAD tab.';
   $('radioSize').value = s.radioSize;
+  renderRadio(state);
 
   for (const input of document.querySelectorAll('input.key')) {
     if (!input.classList.contains('recording')) input.value = s.hotkeys[input.dataset.panel] || 'None';
@@ -68,10 +72,11 @@ function render(state) {
   $('privacyState').textContent = 'Capture · ' + capture + '  /  Global input · ' + (state.hookRunning ? 'On' : 'Off');
   $('autoRow').style.display = state.windows ? '' : 'none';
   $('autoPhoneHdr').checked = !!s.autoPhoneHdr;
+  $('systemPermissions').hidden = !state.windows;
   $('follow').checked = s.follow;
   $('follow').disabled = !state.canFollow;
-  $('followNote').textContent = state.windows ? 'Windows captures only the Roblox Player window. Switching to another app pauses matching. Keep Roblox visible during lineup.' : state.canFollow ? $('followNote').dataset.text : "Not on Linux: it can't keep its windows out of screen captures, which is how it sees the game under them. The MDT, phone, radio and tablet open as their own windows instead.";
-  for (const id of ['autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton']) $(id).checked = s[id];
+  $('followNote').textContent = state.windows ? 'Windows captures only the Roblox Player window. Switching to another app pauses matching. Keep Roblox visible during lineup.' : 'Automatic game matching is available on Windows only. Other systems use standalone panels.';
+  for (const id of ['radioEnabled','radioKeys','radioMic','phoneMic','autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton']) $(id).checked = s[id];
   $('quietMdt').disabled = !s.notify;
   $('hotbarState').textContent = !s.screens.phone ? "Line up the phone below first; that also finds the game's tools."
     : s.hotbar ? (state.seen.hotbar ? "Found the game's tools. They're showing now." : "Found the game's tools. They're hidden right now.")
@@ -186,7 +191,7 @@ $('alpr').addEventListener('change', e => save({ alpr: e.target.checked }));
 $('callAlerts').addEventListener('change', e => save({ callAlerts: e.target.checked }));
 $('radioSize').addEventListener('change', e => save({ radioSize: e.target.value }));
 $('follow').addEventListener('change', e => save({ follow: e.target.checked }));
-for (const id of ['autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton']) $(id).addEventListener('change', e => save({ [id]: e.target.checked }));
+for (const id of ['radioEnabled','radioKeys','radioMic','phoneMic','autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton']) $(id).addEventListener('change', e => save({ [id]: e.target.checked }));
 $('noticeTest').addEventListener('click', () => window.overlay.noticeTest());
 for (const id of ['hdrBoost', 'mdtHdrBoost']) {
   $(id).addEventListener('input', e => save({ ...(id === 'hdrBoost' ? {autoPhoneHdr:false} : {}), [id]: Number(e.target.value) }));
@@ -220,6 +225,62 @@ for (const input of document.querySelectorAll('input.key')) {
     save({ hotkeys: Object.assign({}, current.settings.hotkeys, { [panel]: value }) }).then(() => input.blur());
   });
 }
+
+'use strict';
+const RADIO_LABELS={ptt:'Push to talk',toggle:'Toggle talk',next:'Next channel',prev:'Previous channel',volUp:'Volume up',volDown:'Volume down',mute:'Silence incoming radio',panic:'Panic (hold)'};
+const RADIO_DEFAULTS={volume:100,mode:'hold',autoStop:true,limiter:true,rxBeep:false,panicAlarm:true,mediaKeys:true};
+const radioOptions={radioAutoStop:'autoStop',radioLimiter:'limiter',radioRxBeep:'rxBeep',radioPanicAlarm:'panicAlarm',radioMediaKeys:'mediaKeys'};
+function renderRadio(state) {
+  const p=state.settings.radioPreferences||RADIO_DEFAULTS;
+  $('radioStyle').value=state.settings.radioStyle;
+  if(document.activeElement!==$('radioVolume'))$('radioVolume').value=p.volume;
+  $('radioVolumeValue').textContent=p.volume+'%';
+  $('radioMode').value=p.mode;
+  for(const [id,key]of Object.entries(radioOptions))$(id).checked=!!p[key];
+  $('radioConnection').textContent=!state.settings.radioEnabled?'Radio is disabled.':state.radioConnected?'Radio settings are connected.':'Open the radio once to import your existing settings.';
+  $('radioKeys').disabled=!state.settings.inputHook;
+  for(const input of document.querySelectorAll('[data-radio-action]')) {
+    if(document.activeElement===input)continue;
+    const b=state.radioBindings?.[input.dataset.radioAction];
+    input.value=!b?'None':b.kind==='mouse'?({1:'Middle mouse',3:'Mouse back',4:'Mouse forward'}[b.button]):b.code.replace(/^Key|^Digit/,'');
+  }
+}
+const radioSave=p=>save({radioPreferences:{...(current.settings.radioPreferences||RADIO_DEFAULTS),...p}});
+$('radioVolume').addEventListener('change',e=>radioSave({volume:Number(e.target.value)}));
+$('radioVolume').addEventListener('input',e=>$('radioVolumeValue').textContent=e.target.value+'%');
+$('radioMode').onchange=e=>radioSave({mode:e.target.value});
+$('radioStyle').onchange=e=>save({radioStyle:e.target.value});
+for(const[id,key]of Object.entries(radioOptions))$(id).onchange=e=>radioSave({[key]:e.target.checked});
+$('refreshRadio').onclick=()=>window.overlay.radioSettings({refresh:true}).then(s=>s&&render(s)).catch(()=>{$('radioConnection').textContent='Open the radio and try refreshing again.'});
+$('systemPermissions').onclick=()=>window.overlay.systemPermissions();
+function assignRadio(action,binding,input) {
+  const map={...(current.radioBindings||{})};
+  if(binding) for(const[k,v]of Object.entries(map))
+    if(k!==action && JSON.stringify(v)===JSON.stringify(binding))map[k]=null;
+  map[action]=binding;
+  window.overlay.radioSettings({bindings:map}).then(s=>{if(s)render(s);input.blur()});
+}
+for(const[action,label]of Object.entries(RADIO_LABELS)) {
+  const row=el('label',{class:'row'});
+  row.append(el('span',{},label));
+  const input=el('input',{type:'text',readonly:'',class:'radio-key','aria-label':label+' key'});
+  input.dataset.radioAction=action;
+  input.onfocus=()=>{input.value='Press a key…';window.overlay.pauseHotkeys(true)};
+  input.onblur=()=>{window.overlay.pauseHotkeys(false);if(current)renderRadio(current)};
+  input.onkeydown=e=>{
+    e.preventDefault();e.stopPropagation();
+    if(e.key==='Escape')return input.blur();
+    if(e.key==='Backspace')return assignRadio(action,null,input);
+    if(e.code && !e.repeat)assignRadio(action,{kind:'key',code:e.code},input);
+  };
+  input.onmousedown=e=>{
+    if(![1,3,4].includes(e.button))return;
+    e.preventDefault();input.focus();assignRadio(action,{kind:'mouse',button:e.button},input);
+  };
+  input.oncontextmenu=e=>e.preventDefault();
+  row.append(input);$('radioKeyFields').append(row);
+}
+window.overlay.onSettingsPage?.(page=>document.querySelector('[data-settings-page="'+page+'"]')?.click());
 
 window.overlay.onState(render);
 window.overlay.state().then(render);

@@ -14,7 +14,7 @@
    the radio its talk keys (tools/radio-desktop). Nothing is injected. */
 
 const {
-  app, BrowserWindow, WebContentsView, Menu, Tray, desktopCapturer,
+  app, BrowserWindow, WebContentsView, Menu, Tray,
   globalShortcut, ipcMain, nativeImage, screen, session, shell, webContents,
 } = require('electron');
 const path = require('path');
@@ -31,6 +31,7 @@ const logfill = require('./logfill');
 const { bindingsMatcher } = require('./keys');
 const notices = require('./notices');
 const updater = require('./updater');
+const radioSettings = require('./radio-settings');
 const { spawn } = require('child_process');
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -42,15 +43,10 @@ const TITLES = { mdt: 'MDT', phone: 'Phone', radio: 'Radio', tablet: 'Tablet' };
    them. Windows and macOS can; Linux can't, so there the panels open as
    their own windows. */
 const testEnv = key => app.isPackaged ? undefined : process.env[key];
-const CAN_FOLLOW = process.platform === 'win32' || process.platform === 'darwin' || testEnv('SCRP_OVERLAY_TEST_FOLLOW') === '1';   // the env is for tests
+const CAN_FOLLOW = process.platform === 'win32' || testEnv('SCRP_OVERLAY_TEST_FOLLOW') === '1';   // the env is for tests
 const ICON = path.join(__dirname, 'assets', 'icon.png');
 const UI = f => path.join(__dirname, 'ui', f);
 const CAPTURE = { width: 960, height: 540 };
-/* On macOS following the game runs in ui/watch.html, from a live stream of
-   the screen. If that can't start, screenshots are taken instead: every
-   50 ms for 3 s after a key or click (1 and 4 open the game's phone and MDT),
-   otherwise every 250 ms. */
-const FOLLOW_FAST_MS = 50, FOLLOW_IDLE_MS = 250, FOLLOW_FAST_FOR = 3000;
 const PHONE_APP_BAR = 0.075;   // the bar over a phone app, as a fraction of the phone screen's height
 const LANDMARKS_OF = { mdt: ['mdtOpen'], phone: ['phoneOpen', 'phoneHome'] };
 // Require two hits to open and tolerate two transient misses.
@@ -70,6 +66,7 @@ let hotkeyFailures = [], alprState = 'off', lining = null;
 const devices = {};       // 'mdt' | 'phone' → {win, view, inGame}
 const tabs = {};          // 'mdt' | 'lookup' | 'cad' | 'phone' → our buttons inside the game's UI
 let radioWin = null, frameWin = null;
+let updateRadioBindings = () => {}, stopHook = () => {}, releaseRadio = () => {}, keysPaused = false;
 const latches = Object.fromEntries(config.LANDMARK_NAMES.map(n => [n, newLatch(n)]));
 const diff = {};          // last reading per landmark, shown in settings
 const alerter = new alpr.Alerter();
@@ -119,18 +116,19 @@ function permissions() {
     try {
       const origin = new URL(url).origin;
       if (origin !== new URL(wc.getURL()).origin) return false;
-      if (wc === radioPage()) return origin === new URL(settings.radioUrl).origin;
-      return wc === devices.phone?.view.webContents && devices.phone.app === 'web:#call' &&
+      if (wc === radioPage()) return settings.radioEnabled && settings.radioMic && origin === new URL(settings.radioUrl).origin;
+      return settings.phoneMic && wc === devices.phone?.view.webContents && devices.phone.app === 'web:#call' &&
         origin === new URL(settings.phoneUrl).origin;
     } catch { return false; }
   }
+  session.defaultSession.setDisplayMediaRequestHandler((_request,callback)=>callback({}));
   const allowed = ['media', 'notifications', 'clipboard-sanitized-write'];
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
     const url = details.requestingUrl || wc?.getURL();
     const audioOnly = details.mediaTypes?.length && details.mediaTypes.every(t => t === 'audio');
-    cb(config.isScrpUrl(url) && allowed.includes(permission) && (permission !== 'media' || (audioOnly && details.isMainFrame !== false && audioAllowed(wc, url))));
+    cb((permission!=='notifications'||settings.notify) && config.isScrpUrl(url) && allowed.includes(permission) && (permission !== 'media' || (audioOnly && details.isMainFrame !== false && audioAllowed(wc, url))));
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => config.isScrpUrl(origin) && allowed.includes(permission) &&
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => (permission!=='notifications'||settings.notify) && config.isScrpUrl(origin) && allowed.includes(permission) &&
     (permission !== 'media' || (details?.mediaType !== 'video' && audioAllowed(wc, origin))));
 }
 
@@ -308,17 +306,6 @@ function updateTabs() {
 }
 
 /* ── Following the game ──────────────────────────────────────── */
-async function capture(displayId, cache) {
-  if (!cache.sources) cache.sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: CAPTURE });
-  const key = String(displayId);
-  if (!cache[key]) {
-    const src = cache.sources.find(s => String(s.display_id) === key) || (cache.sources.length === 1 ? cache.sources[0] : null);
-    if (!src) return null;
-    const { width, height } = src.thumbnail.getSize();
-    cache[key] = { bitmap: src.thumbnail.toBitmap(), width, height };
-  }
-  return cache[key];
-}
 
 /* A transition the game made: its MDT or phone opened or closed, or the
    phone went to or left its home screen. */
@@ -332,62 +319,9 @@ function onGame(landmark, act) {
   updateTabs();
 }
 
-let following = false, fastUntil = 0, followTimer = null, hookRunning = false;
-function followLoop() {
-  clearTimeout(followTimer);
-  followTimer = null;
-  followTick().finally(() => {
-    // Without the key hook there's no telling when to hurry, so it always does.
-    const fast = !hookRunning || Date.now() < fastUntil;
-    if (settings.follow && watchState === 'failed' && !followTimer) followTimer = setTimeout(followLoop, fast ? FOLLOW_FAST_MS : FOLLOW_IDLE_MS);
-  });
-}
-/* A key or click anywhere: the game may be opening or closing its MDT or phone. */
-function hurry() {
-  const idle = Date.now() >= fastUntil;
-  fastUntil = Date.now() + FOLLOW_FAST_FOR;
-  if (idle && followTimer && !following) followLoop();
-}
-
-async function followTick() {
-  if (windows || !settings.follow || lining || following || watchState !== 'failed') return;
-  const generation = watchGeneration;
-  following = true;
-  try {
-    const cache = {};
-    for (const name of config.LANDMARK_NAMES) {
-      const l = movedPhone?.[name] || settings.learned[name];
-      if (!l) { delete diff[name]; continue; }
-      if (!settings.follow || lining) return;
-      if (phoneDrag && name.startsWith('phone')) continue;
-      const shot = await capture(l.display, cache);
-      if (generation !== watchGeneration || watchState === 'ok' || !settings.follow || lining) return;
-      if (!shot) continue;
-      const measure = profile => detect.signatureOf(shot.bitmap, shot.width, shot.height, profile.rects);
-      const sig = measure(l);
-      diff[name] = detect.landmarkDifference(name, sig, l.sig);
-      if (name === 'phoneOpen' && overHome()) {
-        const home = movedPhone?.phoneHome || settings.learned.phoneHome;
-        diff[name] = detect.phoneReading(diff[name], true, l.rects.length,
-          detect.landmarkDifference(name, sig, l.sig, true),
-          home && detect.landmarkDifference('phoneHome', measure(home), home.sig));
-      }
-      if (!settings.follow || lining) return;
-      const act = latches[name].update(diff[name] <= l.threshold);
-      if (act) onGame(name, act);
-    }
-  } catch (e) {
-    console.error('follow:', e.message);
-  } finally {
-    following = false;
-  }
-  sendState();
-}
-
-/* ── The live watcher (ui/watch.html) ── */
-let watchWin = null, watchState = 'off';   // 'off' | 'starting' | 'ok' | 'failed'
-let watchUnavailable = false;
-let watchLoaded = false;   // isLoading() can still say true during did-finish-load, so this is the flag
+let hookRunning = false;
+/* Roblox window capture. No display or screenshot fallback. */
+let watchState = 'off';
 const game = require('./game');
 const windows = process.platform === 'win32';
 let client, pollTimer, autoWhite = 1;
@@ -453,98 +387,20 @@ async function pollGame(generation) {
   }
 }
 
-function startWatcher() {
-  if (windows) return configureWatcher();
-  const ses = session.fromPartition('scrp-watch');
-  // Only our own watcher page, only to see the screen.
-  ses.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && wc === (watchWin && watchWin.webContents)));
-  watchWin = new BrowserWindow({
-    show: false, skipTaskbar: true, focusable: false,
-    webPreferences: { preload: path.join(__dirname, 'preload-watch.js'), contextIsolation: true, sandbox: true, session: ses, backgroundThrottling: false },
-  });
-  watchWin.loadFile(UI('watch.html')).catch(e => { watchUnavailable = true; watchFailed(e.message); });
-  watchWin.webContents.on('did-finish-load', () => { watchUnavailable = false; watchLoaded = true; configureWatcher(); });
-  watchWin.webContents.on('render-process-gone', () => { watchUnavailable = true; watchLoaded = false; watchFailed('watcher closed'); });
-  screen.on('display-metrics-changed', configureWatcher);
-  screen.on('display-added', configureWatcher);
-  screen.on('display-removed', configureWatcher);
-}
-
-/* Tell the watcher which areas to measure, on which displays. */
+function startWatcher() { configureWatcher(); }
 let watchGeneration = 0, watchTimeout;
 async function configureWatcher() {
-  clearTimeout(watchTimeout);
   const generation = ++watchGeneration;
-  if (windows) {
-    clearTimeout(pollTimer);
-    if (!settings.follow) {
-      client?.close();
-      client = null;
-      watchState = 'off';
-    } else pollGame(generation);
-    return;
+  clearTimeout(pollTimer);
+  if (!windows || !settings.follow) {
+    client?.close(); client=null; watchState='off'; return;
   }
-  if (!alive(watchWin) || !watchLoaded) {
-    if (!settings.follow) watchState = 'off';
-    else if (watchUnavailable) watchFailed('watcher unavailable');
-    return;
-  }
-  if (!settings.follow) {
-    watchState = 'off';
-    watchWin.webContents.send('watch-config', { generation, displays: [], landmarks: {} });
-    return;
-  }
-  const landmarks = {};
-  for (const name of config.LANDMARK_NAMES) {
-    const l = movedPhone?.[name] || settings.learned[name];
-    if (l) landmarks[name] = { display: l.display, rects: l.rects, sig: l.sig };
-  }
-  const ids = [...new Set(Object.values(landmarks).map(l => l.display))];
-  const displays = [];
-  try {
-    const screens = screen.getAllDisplays();
-    const sources = ids.length ? await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }) : [];
-    for (const id of ids) {
-      const d = screens.find(x => String(x.id) === id) || (screens.length === 1 ? screens[0] : null);
-      const src = sources.find(s => String(s.display_id) === id) || (sources.length === 1 ? sources[0] : null);
-      if (!d || !src) continue;
-      displays.push({ id, sourceId: src.id, width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) });
-    }
-  } catch (e) {
-    if (generation === watchGeneration) watchFailed(e.message);
-    return;
-  }
-  if (generation !== watchGeneration || !settings.follow) return;
-  watchState = displays.length ? 'starting' : 'off';
-  watchWin.webContents.send('watch-config', { generation, displays, landmarks });
-  if (displays.length) {
-    watchTimeout = setTimeout(() => {
-      if (generation === watchGeneration && watchState === 'starting') watchFailed('stream startup timed out');
-    }, 3500);
-  }
-  for (const name of Object.keys(landmarks)) {
-    if (displays.some(d => d.id === landmarks[name].display)) continue;
-    delete diff[name];
-    const wasOpen = latches[name].open;
-    latches[name] = newLatch(name);
-    if (wasOpen) onGame(name, 'hide');
-  }
+  pollGame(generation);
 }
-
-function watchFailed(why) {
-  if (!settings.follow) { watchState = 'off'; return; }
-  clearTimeout(watchTimeout);
-  const generation = ++watchGeneration;
-  if (watchLoaded && alive(watchWin)) watchWin.webContents.send('watch-config', { generation, displays: [], landmarks: {} });
-  console.error('watch:', why, '- taking screenshots instead');
-  watchState = 'failed';
-  if (!followTimer) followLoop();
-}
-
 let lastStateSent = 0;
 function onReadings(r) {
   if (!settings.follow) return;
-  if (watchState !== 'ok') { clearTimeout(watchTimeout); watchState = 'ok'; clearTimeout(followTimer); followTimer = null; }
+  if (watchState !== 'ok') { clearTimeout(watchTimeout); watchState = 'ok'; }
   for (const [name, d] of Object.entries(r)) {
     const l = movedPhone?.[name] || settings.learned[name];
     if (!l || typeof d !== 'number') continue;
@@ -557,8 +413,6 @@ function onReadings(r) {
   }
   if (Date.now() - lastStateSent > 200) { lastStateSent = Date.now(); sendState(); }
 }
-ipcMain.on('watch-readings', (e, generation, r) => { if (generation === watchGeneration && alive(watchWin) && e.sender === watchWin.webContents && r && typeof r === 'object') onReadings(r); });
-ipcMain.on('watch-failed', (e, generation, why) => { if (generation === watchGeneration && alive(watchWin) && e.sender === watchWin.webContents) watchFailed(why); });
 
 function overHome() {
   return inGame('phone') && erlc.inside(screen.getCursorScreenPoint(), erlc.phoneLayout(screenOf('phone'), true).homeButton);
@@ -631,6 +485,7 @@ function onClick(p) {
    phone screen. Saving it also learns the landmarks, so the game's MDT (any
    page) or phone (on its home screen) has to be open underneath. */
 function lineUp(name) {
+  if (!windows || !settings.follow) { showToast({message:'Enable Follow Roblox in Permissions before lining up devices.'},5000); return; }
   if (lining) return;
   lining = name;
   hideDevice(name);
@@ -675,15 +530,11 @@ function lineUp(name) {
 async function captureFull(display) {
   const size = { width: Math.round(display.bounds.width * display.scaleFactor), height: Math.round(display.bounds.height * display.scaleFactor) };
   if (windows) {
-    if (!settings.follow && !lining) return null;
+    if (!settings.follow) return null;
     const bitmap = await gameClient().read([physical(display)]);
     return bitmap && { bitmap, ...size, display };
   }
-  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
-  const src = sources.find(s => String(s.display_id) === String(display.id)) || (sources.length === 1 ? sources[0] : null);
-  if (!src) return null;
-  const { width, height } = src.thumbnail.getSize();
-  return { bitmap: src.thumbnail.toBitmap(), width, height, display };
+  return null;
 }
 // Screenshot pixels ↔ screen coordinates.
 const toScreen = (shot, r) => {
@@ -784,6 +635,7 @@ async function finishLineUp(keep) {
    In its handheld look the window is see-through around the radio and
    sized to it; the page says which look it's in. */
 function showRadio() {
+  if (!settings.radioEnabled) return;
   if (!alive(radioWin)) {
     const handheld = settings.radioStyle === 'handheld';
     const key = handheld ? 'radioHandheld' : 'radio';
@@ -794,6 +646,8 @@ function showRadio() {
       : { ...bounds, minWidth: 300, minHeight: 420, frame: false, show: false, icon: ICON, title: 'SCRP Radio', backgroundColor: '#15181d', webPreferences });
     onTop(radioWin);
     guard(radioWin.webContents);
+    radioWin.webContents.on('did-finish-load', () => syncRadio().catch(()=>{}));
+    radioWin.webContents.on('did-finish-load',()=>radioPage()?.send('radio-global-keys',settings.radioKeys && settings.inputHook));
     radioWin.loadURL(settings.radioUrl);
     let t = null;
     const remember = () => { clearTimeout(t); t = setTimeout(() => { if (alive(radioWin)) { settings.bounds[key] = radioWin.getBounds(); save(); } }, 400); };
@@ -821,8 +675,57 @@ function resizeRadio() {
 }
 
 const radioPage = () => (alive(radioWin) ? radioWin.webContents : null);
+const radioControlPage = () => {
+  const wc=radioPage();
+  try { return wc && new URL(wc.getURL()).origin===new URL(settings.radioUrl).origin ? wc : null; } catch { return null; }
+};
 const fromRadio = e => !!radioPage() && e.sender === radioPage();
+async function syncRadio() {
+  const wc=radioControlPage();
+  if (!wc || !config.isScrpUrl(wc.getURL())) return;
+  const prefs=settings.radioPreferences;
+  const loaded=await wc.executeJavaScript(radioSettings.script(prefs ? {preferences:prefs,
+    bindings:radioSettings.bindings((readJson('radio-keys.json')||{}).hotkeys || {ptt:{kind:'key',code:'Backquote'}})} : null));
+  if (!prefs) {
+    settings.radioPreferences=radioSettings.preferences(loaded?.preferences);
+    if(loaded?.bindings)writeJson('radio-keys.json',{hotkeys:radioSettings.bindings(loaded.bindings)});
+    save();
+  }
+  sendState();
+}
+ipcMain.on('hotkeys',(e,map)=>{
+  if(!fromRadio(e) || !map || typeof map!=='object')return;
+  const clean=radioSettings.bindings(map);
+  updateRadioBindings(clean);
+  if(Object.keys(map).length)writeJson('radio-keys.json',{hotkeys:clean});
+  sendState();
+});
+ipcMain.on('ptt-key',(e,key)=>{
+  if(!fromRadio(e))return;
+  const map=radioSettings.bindings({...((readJson('radio-keys.json')||{}).hotkeys||{}),ptt:key});
+  writeJson('radio-keys.json',{hotkeys:map});updateRadioBindings(map);sendState();
+});
+ipcMain.handle('radio-settings',async(e,change)=>{
+  if(!alive(settingsWin) || e.sender!==settingsWin.webContents || !fromUi(e))return null;
+  if(change?.bindings) {
+    const map=radioSettings.bindings(change.bindings);
+    writeJson('radio-keys.json',{hotkeys:map});updateRadioBindings(map);
+    if(radioControlPage()) await radioControlPage().executeJavaScript(radioSettings.script({bindings:map})).catch(()=>{});
+  }
+  if(change?.refresh && radioControlPage()) {
+    const loaded=await radioControlPage().executeJavaScript(radioSettings.script()).catch(()=>null);
+    if(loaded){settings.radioPreferences=radioSettings.preferences(loaded.preferences);save();}
+  }
+  return state();
+});
+ipcMain.handle('system-permissions',(e)=>{
+  if(!alive(settingsWin)||e.sender!==settingsWin.webContents||!fromUi(e))return false;
+  if(process.platform==='win32')shell.openExternal('ms-settings:privacy-microphone');
+  return process.platform==='win32';
+});
+
 /* The radio page's own minimize and close buttons hide it; it keeps playing. */
+ipcMain.on('radio-open-settings',e=>{if(fromRadio(e))openSettings('radio');});
 ipcMain.on('window', (e, what) => { if (fromRadio(e) && (what === 'minimize' || what === 'close')) radioWin.hide(); });
 /* The page switched looks (or loaded in one the window isn't made for):
    remember it and open the radio again in the right window. */
@@ -867,6 +770,7 @@ function startHook() {
   let match = bindingsMatcher(saved.hotkeys || { ptt: { kind: 'key', code: 'Backquote' } }, UiohookKey);
   const held = new Set();
   const press = (actions, down) => {
+    if (down && (keysPaused || !settings.radioEnabled || !settings.radioKeys)) return;
     const wc = radioPage();
     for (const action of actions) {
       if (down === held.has(action)) continue;   // key repeat, or a release never seen pressed
@@ -877,13 +781,14 @@ function startHook() {
     }
   };
   const releaseAll = () => { typed.clear(); press([...held], false); };
+  releaseRadio = releaseAll;
+  updateRadioBindings = map => { releaseAll(); match=bindingsMatcher(map,UiohookKey); };
 
   /* Typing in one of our own windows (a 911 chat, a tip, an MDT report)
      doesn't key up the radio. Only when one of ours has focus is the page
      asked; the game and other apps get the key at once, as before. */
   const typed = new Map();   // keycode → 'asking' | 'typing', kept until its release
   uIOhook.on('keydown', e => {
-    hurry();
     const actions = match.key.get(e.keycode);
     if (!actions || typed.has(e.keycode)) return;
     const wc = webContents.getFocusedWebContents();
@@ -900,7 +805,6 @@ function startHook() {
     press(match.key.get(e.keycode) || [], false);
   });
   uIOhook.on('mousedown', e => {
-    hurry();
     press(match.mouse.get(e.button) || [], true);
     if (e.button === 1) { try { onClick({ x: e.x, y: e.y }); } catch (x) { console.error('click:', x.message); } }
   });
@@ -909,26 +813,12 @@ function startHook() {
     if (e.button === 1 && phoneDrag) finishPhoneDrag().catch(e => console.error('phone drag:', e.message));
   });
 
-  ipcMain.on('hotkeys', (e, map) => {
-    if (!fromRadio(e) || !map || typeof map !== 'object') return;
-    releaseAll();
-    match = bindingsMatcher(map, UiohookKey);
-    // An empty map is the page pausing hotkeys while one is being set; keep the saved ones.
-    if (Object.keys(map).length) writeJson('radio-keys.json', { hotkeys: map });
-  });
-  ipcMain.on('ptt-key', (e, key) => {   // radio pages from before the hotkeys window
-    if (!fromRadio(e)) return;
-    releaseAll();
-    const hotkeys = Object.assign({}, (readJson('radio-keys.json') || {}).hotkeys, { ptt: key });
-    match = bindingsMatcher(hotkeys, UiohookKey);
-    writeJson('radio-keys.json', { hotkeys });
-  });
   /* On a Mac this needs the Accessibility permission (System Settings ›
      Privacy & Security); without it the radio's talk keys and following
      clicks don't work, and everything else does. */
   try { uIOhook.start(); } catch (e) { console.error('Global key hook could not start:', e.message); return; }
   hookRunning = true;
-  app.on('will-quit', () => uIOhook.stop());
+  stopHook = () => { releaseAll(); uIOhook.stop(); uIOhook.removeAllListeners(); hookRunning=false; };
 }
 
 /* ── Hotkeys ─────────────────────────────────────────────────── */
@@ -1103,7 +993,8 @@ function state() {
       screens: Object.fromEntries(config.DEVICES.map(d => [d, !!settings.screens[d]])),
       learned: Object.fromEntries(Object.entries(settings.learned).map(([k, l]) => [k, { threshold: l.threshold }])),
     },
-    departments: config.DEPARTMENTS, hotkeyFailures, alprState, diff, open, lining, hookRunning, windows, autoWhite, watch: watchState, canFollow: CAN_FOLLOW,
+    radioBindings: radioSettings.bindings((readJson('radio-keys.json')||{}).hotkeys || {ptt:{kind:'key',code:'Backquote'}}),
+    radioConnected: !!radioPage(), departments: config.DEPARTMENTS, hotkeyFailures, alprState, diff, open, lining, hookRunning, windows, autoWhite, watch: watchState, canFollow: CAN_FOLLOW,
     seen: Object.fromEntries(config.LANDMARK_NAMES.map(n => [n, latches[n].open])),
   };
 }
@@ -1112,14 +1003,16 @@ function sendState() {
   if (alive(welcomeWin) && welcomeWin.isVisible()) welcomeWin.webContents.send('state', state());
 }
 
-function openSettings() {
-  if (alive(settingsWin)) { settingsWin.show(); settingsWin.focus(); return; }
+function openSettings(page) {
+  const target=typeof page==='string' ? page : null;
+  if (alive(settingsWin)) { settingsWin.show(); settingsWin.focus(); if(target)settingsWin.webContents.send('settings-page',target); return; }
   settingsWin = new BrowserWindow({
     width: 860, height: 760, minWidth: 540, minHeight: 500, show: false, icon: ICON, title: 'SCRP Overlay settings',
     autoHideMenuBar: true, backgroundColor: '#0b1422',
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(settingsWin);
+  settingsWin.webContents.once('did-finish-load',()=>{if(target)settingsWin.webContents.send('settings-page',target);});
   settingsWin.loadFile(UI('settings.html'));
   settingsWin.once('ready-to-show', () => settingsWin.show());
 }
@@ -1131,6 +1024,23 @@ function apply(next) {
   save();
   if (before.department !== settings.department) callWatch.reset();
   if (before.department !== settings.department && devices.mdt) devices.mdt.view.webContents.loadURL(config.department(settings.department).mdt);
+  if (before.inputHook !== settings.inputHook) {
+    if (settings.inputHook) startHook(); else stopHook();
+  }
+  if (!settings.radioKeys) releaseRadio();
+  if (before.radioKeys!==settings.radioKeys || before.inputHook!==settings.inputHook) radioPage()?.send('radio-global-keys',settings.radioKeys && settings.inputHook);
+  if (before.radioEnabled !== settings.radioEnabled && !settings.radioEnabled && alive(radioWin)) {
+    releaseRadio(); radioWin.destroy(); radioWin=null;
+  }
+  if (before.radioMic !== settings.radioMic && radioPage()) { releaseRadio(); radioPage().reload(); }
+  if (before.phoneMic !== settings.phoneMic && devices.phone) devices.phone.view.webContents.reload();
+  if (before.radioStyle !== settings.radioStyle && radioControlPage()) {
+    radioControlPage().executeJavaScript(radioSettings.script({style:settings.radioStyle})).then(()=>{
+      const visible=radioWin.isVisible(); radioWin.destroy(); radioWin=null; if(visible)showRadio();
+    }).catch(()=>{});
+  }
+  if (JSON.stringify(before.radioPreferences)!==JSON.stringify(settings.radioPreferences) && radioPage())
+    syncRadio().catch(()=>{});
   if (before.radioSize !== settings.radioSize) resizeRadio();
   if (before.phoneUrl !== settings.phoneUrl && devices.phone) { devices.phone.app = null; phoneApp(null); }
   if (before.radioUrl !== settings.radioUrl && alive(radioWin)) radioWin.loadURL(settings.radioUrl);
@@ -1143,8 +1053,6 @@ function apply(next) {
     movedPhone = phoneDrag = null;
     configureWatcher();
     if (!settings.follow) {
-      clearTimeout(followTimer);
-      followTimer = null;
       for (const name of config.LANDMARK_NAMES) delete diff[name];
       for (const name of config.DEVICES) if (isOpen(name) && devices[name].inGame) hideDevice(name);
     }
@@ -1783,7 +1691,7 @@ ipcMain.on('tab', (e, name) => {
     if (isOpen('mdt') && mdtMode() === mode) hideDevice('mdt'); else showDevice('mdt', mode);
   } else if (name === 'phone') showDevice('phone');
 });
-ipcMain.on('pause-hotkeys', (e, paused) => { if (fromUi(e)) { if (paused) globalShortcut.unregisterAll(); else registerHotkeys(); } });
+ipcMain.on('pause-hotkeys', (e, paused) => { if (fromUi(e)) { keysPaused = !!paused; if (paused) { releaseRadio(); globalShortcut.unregisterAll(); } else registerHotkeys(); } });
 /* A click on the alert: a plate opens in Lookup, a call in the CAD tab, anything else the MDT. */
 ipcMain.on('toast-open', (e, target) => {
   if (!fromUi(e)) return;
@@ -2019,5 +1927,5 @@ app.whenReady().then(() => {
 });
 app.on('second-instance', openSettings);
 app.on('before-quit', () => { quitting = true; clearTimeout(pollTimer); client?.close(); });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { stopHook(); globalShortcut.unregisterAll(); });
 app.on('window-all-closed', () => { /* keeps running in the tray */ });

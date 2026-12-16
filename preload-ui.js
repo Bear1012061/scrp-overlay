@@ -7,6 +7,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 const on = channel => cb => ipcRenderer.on(channel, (_e, data) => cb(data));
 
 contextBridge.exposeInMainWorld('overlay', {
+  radioSettings: change => ipcRenderer.invoke('radio-settings', change),
+  systemPermissions: () => ipcRenderer.invoke('system-permissions'),
   state: () => ipcRenderer.invoke('state'),
   invite: input => ipcRenderer.invoke('invite', input),
   save: next => ipcRenderer.invoke('save', next),
@@ -44,6 +46,7 @@ contextBridge.exposeInMainWorld('overlay', {
   tablet: (action, data) => ipcRenderer.send('tablet', action, data),
   tool: () => ipcRenderer.send('tool'),
   noticeHeight: h => ipcRenderer.send('notice-height', h),
+  onSettingsPage: on('settings-page'),
   onState: on('state'),
   onLayout: on('layout'),
   onPage: on('page'),

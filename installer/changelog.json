@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.3.3",
+    "date": "2026-12-15",
+    "notes": [
+      "Manage radio audio, talk mode, appearance and key assignments in Settings.",
+      "Manage microphone access, global input and Roblox capture in Permissions.",
+      "Remove desktop capture fallbacks and use only the Roblox Player window.",
+      "Remove obsolete setup instructions."
+    ]
+  },
+  {
     "version": "0.3.2",
     "date": "2026-12-15",
     "notes": [

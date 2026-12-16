@@ -16,13 +16,15 @@
   <nav class="settings-nav" aria-label="Settings pages">
     <button type="button" data-settings-page="general" aria-pressed="true">General</button>
     <button type="button" data-settings-page="game" aria-pressed="false">Game &amp; alignment</button>
+    <button type="button" data-settings-page="radio" aria-pressed="false">Radio</button>
+    <button type="button" data-settings-page="permissions" aria-pressed="false">Permissions</button>
     <button type="button" data-settings-page="shortcuts" aria-pressed="false">Shortcuts</button>
     <button type="button" data-settings-page="notifications" aria-pressed="false">Notifications</button>
     <button type="button" data-settings-page="updates" aria-pressed="false">Updates</button>
     <button type="button" data-settings-page="advanced" aria-pressed="false">Advanced</button>
   </nav>
   <main id="settingsContent">
-    <div class="page-heading"><p class="eyebrow">Settings</p><h1 id="pageTitle">General</h1><p id="pageDescription">Your department, radio and work tablet.</p></div>
+    <div class="page-heading"><p class="eyebrow">Settings</p><h1 id="pageTitle">General</h1><p id="pageDescription">Your department and overlay features.</p></div>
 <div class="settings-page" data-page="general"><section>
   <h2>MDT</h2>
   <label class="row"><span>Department</span><select id="department"></select></label>
@@ -31,11 +33,7 @@
   <label class="row"><input type="checkbox" id="callAlerts"> Show a card when I'm put on a call, or a P1 comes in</label>
   <p class="note" id="callNote">Click it to open the call in the CAD tab. Not while the MDT or the CAD tab is open.</p>
 </section>
-<section>
-  <h2>Radio</h2>
-  <label class="row"><span>Handheld size</span><select id="radioSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
-  <p class="note">For the handheld look (tick it in the radio's KEYS window).</p>
-</section>
+
 <section>
   <h2>Work tablet</h2>
   <label class="row"><input type="checkbox" id="tabletButton"> Show the tablet's button after the game's tools</label>
@@ -45,9 +43,9 @@
 <div class="settings-page" data-page="game" hidden><section>
   <h2>Game connection</h2>
 
-  <p class="note" id="privacyState"></p>
 
-  <label class="row"><input type="checkbox" id="follow"> Put SCRP in the game's MDT and phone</label>
+
+
   <p class="note" id="followNote" data-text="Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.">Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.</p>
   <details class="setting-details"><summary>Brightness &amp; HDR</summary>
   <label class="row" id="autoRow"><input type="checkbox" id="autoPhoneHdr"> Match the in-game phone automatically on Windows</label>
@@ -61,19 +59,52 @@
   <div class="device" data-device="mdt"></div>
   <div class="device" data-device="phone"></div>
   <details class="setting-details"><summary>How to line up a device</summary><ol>
-    <li>After updating from 0.2.3 or earlier, line up both devices again to use the new matching areas.</li>
     <li>In game, open the MDT (any page), or the phone on its home screen.</li>
     <li>Click Line up and drag the frame until its dashed boxes sit on the game's buttons or apps.</li>
     <li>Click Save. Look for the SCRP button on the MDT or the SCRP app on the phone.</li>
   </ol></details>
 </section></div>
+<div class="settings-page" data-page="permissions" hidden>
+<section><h2>Screen capture</h2>
+<label class="row"><input type="checkbox" id="follow"> Follow Roblox</label>
+<p class="note">Only the Roblox Player window is captured. Capture pauses when another app takes focus. Desktop and other-app capture are disabled. Alignment also uses only Roblox.</p>
+<p class="note" id="privacyState"></p></section>
+<section><h2>Microphone</h2>
+<label class="row"><input type="checkbox" id="radioMic"> Allow radio transmission</label>
+<label class="row"><input type="checkbox" id="phoneMic"> Allow phone voice calls</label>
+<p class="note">Turning these off stops access and reloads the affected page. Text calls remain available. Windows microphone permission is also required.</p>
+<button class="btn" type="button" id="systemPermissions">Windows microphone settings</button></section>
+<section><h2>Global input</h2>
+<label class="row"><input type="checkbox" id="inputHook"> Allow global keys and game clicks</label>
+<p class="note">Off stops the keyboard and mouse hook immediately. Panel shortcuts still work.</p></section>
+<p class="note">These permissions apply to this device. Your SCRP account roles determine which channels and records you can use.</p></div>
+<div class="settings-page" data-page="radio" hidden>
+<section><h2>Radio</h2>
+<label class="row"><input type="checkbox" id="radioEnabled"> Enable the radio</label>
+<label class="row"><span>Appearance</span><select id="radioStyle"><option value="classic">Classic</option><option value="handheld">Handheld</option></select></label>
+<label class="row"><span>Handheld size</span><select id="radioSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+<p class="note" id="radioConnection"></p><button class="btn" type="button" data-open="radio">Open</button>
+<button class="btn" type="button" id="refreshRadio">Refresh radio settings</button></section>
+<section><h2>Audio &amp; transmission</h2>
+<label class="row"><span>Volume</span><input type="range" id="radioVolume" min="0" max="150" step="1"><output id="radioVolumeValue"></output></label>
+<label class="row"><span>Talk mode</span><select id="radioMode"><option value="hold">Hold to talk</option><option value="tap">Tap to talk</option><option value="open">Open microphone</option></select></label>
+<label class="row"><input type="checkbox" id="radioAutoStop"> Stop tap / toggle talk after silence</label>
+<label class="row"><input type="checkbox" id="radioLimiter"> Limit loud voices</label>
+<label class="row"><input type="checkbox" id="radioRxBeep"> Play a receive beep</label>
+<label class="row"><input type="checkbox" id="radioPanicAlarm"> Play panic alarms</label>
+<label class="row"><input type="checkbox" id="radioMediaKeys"> Enable headset media keys</label>
+<p class="note">Headset keys are used when radio shortcut keys are disabled.</p></section>
+<section><h2>Radio keys</h2>
+<label class="row"><input type="checkbox" id="radioKeys"> Enable radio shortcut keys</label>
+<p class="note">Select a field, then press a key or a middle/side mouse button. Escape cancels. Backspace clears it. Recording pauses radio shortcuts.</p>
+<div id="radioKeyFields"></div></section></div>
 <div class="settings-page" data-page="shortcuts" hidden><section>
   <h2>Hotkeys</h2>
   <div class="row"><span>MDT</span><input class="key" data-panel="mdt" aria-label="MDT shortcut" readonly><button class="btn" data-open="mdt">Open</button></div>
   <div class="row"><span>Phone</span><input class="key" data-panel="phone" aria-label="Phone shortcut" readonly><button class="btn" data-open="phone">Open</button></div>
   <div class="row"><span>Radio</span><input class="key" data-panel="radio" aria-label="Radio shortcut" readonly><button class="btn" data-open="radio">Open</button></div>
   <div class="row"><span>Tablet</span><input class="key" data-panel="tablet" aria-label="Tablet shortcut" readonly><button class="btn" data-open="tablet">Open</button></div>
-  <p class="note">Click a box, then press the key. Backspace clears it, Esc cancels. F-keys work on their own; anything else needs Ctrl, Alt or Shift so it doesn't fire while you type. The radio's talk key is set in the radio itself.</p>
+  <p class="note">Click a box, then press the key. Backspace clears it, Esc cancels. F-keys work on their own; anything else needs Ctrl, Alt or Shift so it doesn't fire while you type. Radio talk and channel keys are on the Radio page.</p>
   <p class="note bad" id="hotkeyFailures"></p>
 </section></div>
 <div class="settings-page" data-page="notifications" hidden><section>
@@ -92,9 +123,6 @@
   <ul class="notes" id="upNotes"></ul>
 </section></div>
 <div class="settings-page" data-page="advanced" hidden><section>
-  <h2>Input</h2>
-  <label class="row"><input type="checkbox" id="inputHook"> Global radio keys and game clicks</label>
-  <p class="note">Restart the overlay after changing this setting.</p>
   <h2>Tester access</h2>
   <label class="row"><span>Invite link</span><input type="password" autocomplete="off" id="invite"><button class="btn" id="activate" type="button">Apply</button></label>
   <p class="note" role="status" id="inviteState">Use the private SCRP link once on a new install.</p>
