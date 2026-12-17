@@ -46,7 +46,7 @@ function main() {
   }
   fs.mkdirSync(OUT, { recursive: true });
 
-  // 1. Every build must carry the same app.asar.
+  // Archive headers can differ by OS. Every packed application file must match.
   const asars = {};
   for (const [p, b] of Object.entries(BUILDS)) {
     const f = path.join(DIST, b.asar);
@@ -54,8 +54,17 @@ function main() {
     asars[p] = hashFile(f);
   }
   const asarHash = asars.win;
-  for (const [p, h] of Object.entries(asars)) if (h !== asarHash) throw new Error(`app.asar differs on ${p}`);
   const asarPath = path.join(DIST, BUILDS.win.asar);
+  const packedFiles = archive => asar.listPackage(archive).map(p => path.normalize(p.slice(1)))
+    .filter(p => { const stat = asar.statFile(archive, p); return 'size' in stat && !stat.unpacked; }).sort();
+  const baseline = packedFiles(asarPath);
+  for (const [platform, build] of Object.entries(BUILDS)) {
+    const archive = path.join(DIST, build.asar);
+    if (JSON.stringify(packedFiles(archive)) !== JSON.stringify(baseline)) throw new Error(`packed file list differs on ${platform}`);
+    for (const file of baseline) {
+      if (!asar.extractFile(asarPath, file).equals(asar.extractFile(archive, file))) throw new Error(`${file} differs on ${platform}`);
+    }
+  }
 
   // 2. A hash for every file inside it.
   const pin = require('../update-key.json').publicKey;
@@ -86,7 +95,7 @@ function main() {
 
   // 4. One file with all of it to read, or to give an AI.
   const reviewName = `SCRP-Overlay-${V}-review.txt`;
-  fs.writeFileSync(path.join(OUT, reviewName), review(fileHashes, asarHash, packages, p => asar.extractFile(asarPath, path.normalize(p)).toString('utf8')));
+  fs.writeFileSync(path.join(OUT, reviewName), review(fileHashes, asarHash, packages, p => asar.extractFile(asarPath, path.normalize(p)).toString('utf8'), asars));
 
   // 5. Hashes of every download, and the manifest.
   const sums = [];
@@ -116,6 +125,7 @@ function main() {
     date: now.date,
     platforms,
     asar: asarHash,
+    asars,
     helper: hashFile(helper),
     files: fileHashes.length,
     source: extras.source, review: extras.review, hashes: extras.files,
@@ -128,7 +138,7 @@ function main() {
 
 const TEXT = /\.(js|json|html|css|md|nsh|txt)$/i;
 
-function review(fileHashes, asarHash, packages, read) {
+function review(fileHashes, asarHash, packages, read, asars) {
   const own = fileHashes.filter(([, p]) => !p.startsWith('node_modules/'));
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
   const deps = [...packages].sort().map(d => { const e = lock.packages[d] || {}; return `${d.slice(13)} ${e.version || '?'}\n  ${e.resolved || ''}\n  ${e.integrity || ''}`; });
@@ -141,6 +151,8 @@ function review(fileHashes, asarHash, packages, read) {
   lines.push('======== installer/game.cs ========', fs.readFileSync(path.join(ROOT,'installer/game.cs'),'utf8'));
   lines.push('');
   lines.push(`app.asar sha256: ${asarHash}`);
+  lines.push('The packed files match across platforms. Archive headers can differ.');
+  for (const [platform, digest] of Object.entries(asars)) lines.push(`${platform} app.asar SHA-256 ${digest}`);
   lines.push('');
   lines.push('A prompt you can use with Claude, ChatGPT or Gemini');
   lines.push('---------------------------------------------------');
