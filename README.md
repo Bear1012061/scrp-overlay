@@ -2,6 +2,8 @@
 
 Desktop client source for review. The hosted services require SCRP access. Keep private links, account details and logs out of issues.
 
+This repository is public so anyone can read and check the code. It is not open source: see [License](#license).
+
 Windows app (with Mac and Linux builds) that puts SCRP inside ERLC's own MDT and phone:
 
 * **MDT**: an SCRP button in the free slot of the game's MDT rail, under the
@@ -58,12 +60,13 @@ Windows app (with Mac and Linux builds) that puts SCRP inside ERLC's own MDT and
   haven't looked at yet. Calls that were already there when the app started
   don't alert, nor do ones you attached yourself. Off in Settings.
 
-The MDT and phone are ordinary windows over Roblox. On Windows, game.js asks the local game.exe helper to capture the Roblox Player window with Windows Graphics Capture. It pauses when another app takes focus. macOS and Linux use standalone windows. Desktop capture is disabled on every platform. Disable it in Settings to stop automatic capture.
-Manual calibration still takes screenshots. Settings shows the current
-capture and global input states. Turn off global radio keys and game button
-tracking in Permissions to disable the keyboard and mouse hook immediately. This also
-disables following phone drags and handing clicks back to the game.
-Panel shortcuts still work. Automatic update checks have a separate switch.
+The MDT and phone are ordinary windows over Roblox. On Windows, game.js asks the local game.exe helper to capture the Roblox Player window with Windows Graphics Capture. It pauses when another app takes focus. macOS and Linux use standalone windows. Desktop capture is disabled on every platform. To stop automatic capture, turn off
+**Let the overlay see the Roblox window** in Settings, Permissions. Lining up
+still takes a snapshot. Permissions shows what is on right now. Turning off
+**Let radio keys and SCRP buttons work while Roblox is in front** stops the
+keyboard and mouse hook immediately. This also stops following phone drags
+and handing clicks back to the game. The MDT, phone, radio and tablet
+shortcuts still work. Automatic update checks have a separate switch.
 
 ## Run it
 
@@ -210,3 +213,9 @@ everything but the charge suggestions still works.
 Settings are saved in `%APPDATA%\SCRP Overlay\overlay.json` (on a Mac
 `~/Library/Application Support/SCRP Overlay/`, on Linux `~/.config/SCRP Overlay/`),
 and the radio's keys in `radio-keys.json` next to it.
+
+## License
+
+No license is granted. This code is public so it can be read and checked, but it is not open source. You may not copy, modify, redistribute or reuse any of it, in whole or in part, without written permission from Bear112006.
+
+Third-party parts keep their own terms: the fonts in `assets/fonts/` (SIL Open Font License, see the `-OFL.txt` files there), the South Carolina wordmark and icon in `assets/brand/`, which belong to their owners, and the npm packages listed in `package.json`.
