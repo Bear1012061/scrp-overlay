@@ -1,0 +1,64 @@
+name: Build Mac and Linux packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: mac-arm64
+            runner: macos-15
+            command: npx electron-builder --mac zip --arm64 --publish never -c.mac.identity=-
+            asar: dist/mac-arm64/SCRP Overlay.app/Contents/Resources/app.asar
+          - target: mac-x64
+            runner: macos-15-intel
+            command: npx electron-builder --mac zip --x64 --publish never -c.mac.identity=-
+            asar: dist/mac/SCRP Overlay.app/Contents/Resources/app.asar
+          - target: linux
+            runner: ubuntu-24.04
+            command: npm run dist:linux
+            asar: dist/linux-unpacked/resources/app.asar
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Package
+        run: ${{ matrix.command }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+      - name: Collect package evidence
+        shell: bash
+        env:
+          ASAR_PATH: ${{ matrix.asar }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          cp "$ASAR_PATH" "dist/app-$TARGET.asar"
+          node -e "const fs=require('fs'),c=require('crypto');for(const f of fs.readdirSync('dist').filter(f=>/\.(zip|AppImage|asar)$/.test(f)))console.log(c.createHash('sha256').update(fs.readFileSync('dist/'+f)).digest('hex')+'  '+f)" > "dist/SHA256SUMS-$TARGET.txt"
+      - name: Save build files for local verification and signing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.target }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.AppImage
+            dist/app-*.asar
+            dist/SHA256SUMS-*.txt
