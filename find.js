@@ -60,9 +60,12 @@ function findMdt(bmp, w, h) {
     cur = long ? { x0: r.x0, x1: r.x1, y0: y, y1: y } : null;
   }
   if (!band) return null;
-  // Above the line is the dark blue title bar.
+  // Above the line is the dark blue title bar. On smaller screens the line's
+  // soft edge is wider, so look a few rows up for it.
   const mid = (band.x0 + band.x1) >> 1;
-  if (band.y0 < 3 || !isNavy(px(bmp, w, mid, band.y0 - 3))) return null;
+  let barY = band.y0 - 3;
+  while (barY > 0 && barY > band.y0 - 8 && !isNavy(px(bmp, w, mid, barY))) barY--;
+  if (barY < 0 || !isNavy(px(bmp, w, mid, barY))) return null;
 
   // From the line's ends: it starts at the rail and stops a pixel short of the screen's right edge.
   let width = (band.x1 + 2 - band.x0) / (1 - RAIL_W);
@@ -72,9 +75,9 @@ function findMdt(bmp, w, h) {
   const near = Math.round(width * 0.02);
   const railX = Math.round(x + width * RAIL_W * 0.5), railY = Math.round(y + (width / ASPECT) * 0.8);
   const left = walk(bmp, w, h, railX, railY, -1, 0, isNavy, Math.round(width * RAIL_W)).x;
-  const right = walk(bmp, w, h, band.x1, band.y0 - 3, 1, 0, isNavy, near * 2).x;
+  const right = walk(bmp, w, h, band.x1, barY, 1, 0, isNavy, near * 2).x;
   // (Just right of the rail: the title and any buttons are further in.)
-  const top = walk(bmp, w, h, band.x0 + 4, band.y0 - 3, 0, -1, isNavy, Math.round(width * 0.06)).y;
+  const top = walk(bmp, w, h, band.x0 + 4, barY, 0, -1, isNavy, Math.round(width * 0.06)).y;
   if (Math.abs(left - x) <= near && Math.abs(right + 1 - (x + width)) <= near) { x = left; width = right + 1 - left; }
   if (Math.abs(top - y) <= near) y = top;
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(width / ASPECT) };
