@@ -7,11 +7,17 @@ const WHAT = {
   phone: "Open the game's phone on its home screen and click Find it, or fit this to the light screen inside the phone's frame.",
 };
 const FOUND = 'Found it. Check the dashed boxes sit on the game\'s, then Save.';
+// Roblox itself couldn't be seen, so trying again or moving the frame won't help.
+const PROBLEMS = {
+  blocked: "The overlay can't see Roblox: its game.exe is missing or blocked. Your antivirus may have removed it. Check its quarantine, then reinstall SCRP Overlay.",
+  unavailable: "The overlay couldn't get a picture of Roblox. Restart Roblox and SCRP Overlay, then try again.",
+  paused: 'The overlay couldn\'t see Roblox. Open Roblox, keep it on screen (not minimized), then click Find it.',
+};
 let device = null;
 
 window.overlay.onFrame(f => {
   if (f.device) device = f.device;
-  document.getElementById('what').textContent = f.found ? FOUND : (f.again ? "Couldn't find it. " : '') + (WHAT[device] || '');
+  document.getElementById('what').textContent = f.found ? FOUND : PROBLEMS[f.problem] || (f.again ? "Couldn't find it. " : '') + (WHAT[device] || '');
   if (!f.guides) return;   // a Find it answer
   document.getElementById('head').textContent = 'Line up the ' + f.title;
   document.getElementById('guides').replaceChildren(...f.guides.map(g => {

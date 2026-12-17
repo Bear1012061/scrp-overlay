@@ -69,7 +69,7 @@ function render(state) {
     ? "Couldn't use the hotkey for " + state.hotkeyFailures.map(n => NAMES[n]).join(' and ') + '. Another app has it, or two panels share it.'
     : '';
 
-  const capture = state.lining ? 'lining up' : !s.follow || state.watch === 'off' ? 'off' : state.windows ? ({paused:'waiting for Roblox', unavailable:"can't see Roblox", ok:'watching the Roblox window'}[state.watch] || 'starting') : state.watch === 'failed' ? 'taking snapshots' : 'watching the screen';
+  const capture = state.lining ? 'lining up' : !s.follow || state.watch === 'off' ? 'off' : state.windows ? ({paused:'waiting for Roblox', unavailable:"can't see Roblox", blocked:"can't see Roblox, because game.exe is missing or blocked. Your antivirus may have removed it", ok:'watching the Roblox window'}[state.watch] || 'starting') : state.watch === 'failed' ? 'taking snapshots' : 'watching the screen';
   $('privacyState').textContent = 'Right now: ' + capture + '. Keys and clicks: ' + (state.hookRunning ? 'on' : 'off') + '.';
   $('autoRow').style.display = state.windows ? '' : 'none';
   $('autoPhoneHdr').checked = !!s.autoPhoneHdr;

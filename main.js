@@ -379,10 +379,10 @@ async function pollGame(generation) {
     }
     onReadings(result);
   } catch (e) {
-    if (generation === watchGeneration && !quitting) pauseGame('unavailable');
+    if (generation === watchGeneration && !quitting) pauseGame(e.blocked ? 'blocked' : 'unavailable');
   } finally {
     if (!quitting && generation === watchGeneration && settings.follow)
-      pollTimer = setTimeout(() => pollGame(generation), watchState === 'unavailable' ? 3000 :
+      pollTimer = setTimeout(() => pollGame(generation), ['unavailable', 'blocked'].includes(watchState) ? 3000 :
         lining || watchState === 'paused' || !Object.keys(settings.learned).length ? 200 : 55);
   }
 }
@@ -517,10 +517,10 @@ function lineUp(name) {
             w: erlc.PHONE.ICON, h: erlc.PHONE.ICON * erlc.PHONE.ASPECT, kind: 'slot',
           })),
         ];
-    const found = await findOnScreen(name);
+    const { found, problem } = await findOnScreen(name);
     if (!alive(frameWin)) return;
     if (found) frameWin.setBounds(found);
-    frameWin.webContents.send('frame', { device: name, title: TITLES[name], guides, found: !!found });
+    frameWin.webContents.send('frame', { device: name, title: TITLES[name], guides, found: !!found, problem });
     frameWin.show();
     frameWin.focus();
   });
@@ -547,19 +547,23 @@ const toShot = (shot, r) => {
 };
 
 /* Look for the game's MDT or phone on every display (the frame and our
-   other windows are hidden from screenshots). */
+   other windows are hidden from screenshots). With nothing found, problem
+   says when that's because Roblox couldn't be seen at all. */
 async function findOnScreen(name) {
+  let seen = false;
   try {
     for (const display of [screen.getDisplayMatching(screenOf(name)), ...screen.getAllDisplays()]) {
       const shot = await captureFull(display);
       if (!shot) continue;
+      seen = true;
       const r = name === 'mdt' ? find.findMdt(shot.bitmap, shot.width, shot.height) : find.findPhone(shot.bitmap, shot.width, shot.height);
-      if (r) return toScreen(shot, r);
+      if (r) return { found: toScreen(shot, r) };
     }
   } catch (e) {
     console.error('find:', e.message);
+    return { found: null, problem: e.blocked ? 'blocked' : 'unavailable' };
   }
-  return null;
+  return { found: null, problem: seen ? undefined : 'paused' };
 }
 
 async function findAgain() {
@@ -567,10 +571,10 @@ async function findAgain() {
   const name = lining;
   frameWin.hide();
   await new Promise(r => setTimeout(r, 250));
-  const found = await findOnScreen(name);
+  const { found, problem } = await findOnScreen(name);
   if (!alive(frameWin) || lining !== name) return;
   if (found) frameWin.setBounds(found);
-  frameWin.webContents.send('frame', { found: !!found, again: true });
+  frameWin.webContents.send('frame', { found: !!found, problem, again: true });
   frameWin.show();
   frameWin.focus();
 }

@@ -2,13 +2,21 @@
 const { spawn } = require('node:child_process');
 const detect = require('./detect');
 
+// Windows wouldn't start game.exe, or it's gone. Antivirus does both.
+function blocked() {
+  return Object.assign(Error("game.exe, which lets the overlay see Roblox, is missing or blocked. Your antivirus may have removed it"), { blocked: true });
+}
+
 // One request at a time, including during calibration. An incomplete or
 // unexpected reply invalidates the pipe, never reuse it for the next frame.
 function captureClient(exe) {
   let child, queue = Promise.resolve(), stopped = false;
   function request(boxes) {
     if (stopped) return null;
-    const proc = child || spawn(exe, [String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    let proc = child;
+    // Node throws some start failures (antivirus, a damaged file) and emits others (no such file).
+    try { proc ||= spawn(exe, [String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
+    catch (e) { throw blocked(); }
     if (!child) {
       child = proc;
       proc.once('close', () => { if (child === proc) child = null; });
@@ -17,20 +25,22 @@ function captureClient(exe) {
     const command = boxes.length ? boxes.map(b => [b.x, b.y, b.width, b.height].join(' ')).join(' ') : 'focus';
     const expected = boxes.length ? boxes.reduce((n, b) => n + b.width * b.height * 4, 0) : 1;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(fail, 6000);
+      const timer = setTimeout(() => fail(), 6000);
       const header = Buffer.alloc(4);
       let body, offset = 0;
       function finish() {
         clearTimeout(timer);
         proc.stdout.off('data', read);
-        proc.off('error', fail);
-        proc.off('close', fail);
+        proc.off('error', noStart);
+        proc.off('close', closed);
       }
-      function fail() {
+      const noStart = () => fail(proc.pid ? undefined : blocked());
+      const closed = () => fail();
+      function fail(error = Error('Roblox window capture unavailable')) {
         finish();
         if (child === proc) child = null;
         proc.kill();
-        reject(Error('Roblox window capture unavailable'));
+        reject(error);
       }
       function read(chunk) {
         if (!body) {
@@ -48,8 +58,8 @@ function captureClient(exe) {
         offset += chunk.copy(body, offset);
         if (offset === body.length) { finish(); resolve(body); }
       }
-      proc.once('error', fail);
-      proc.once('close', fail);
+      proc.once('error', noStart);
+      proc.once('close', closed);
       proc.stdout.on('data', read);
       proc.stdin.write(command + '\n');
     });
