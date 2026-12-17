@@ -66,6 +66,7 @@ let hotkeyFailures = [], alprState = 'off', lining = null;
 const devices = {};       // 'mdt' | 'phone' → {win, view, inGame}
 const tabs = {};          // 'mdt' | 'lookup' | 'cad' | 'phone' → our buttons inside the game's UI
 let radioWin = null, frameWin = null;
+let radioStyleChecked = false, radioStyleFixed = false;
 let updateRadioBindings = () => {}, stopHook = () => {}, releaseRadio = () => {}, keysPaused = false;
 const latches = Object.fromEntries(config.LANDMARK_NAMES.map(n => [n, newLatch(n)]));
 const diff = {};          // last reading per landmark, shown in settings
@@ -650,6 +651,8 @@ function showRadio() {
       : { ...bounds, minWidth: 300, minHeight: 420, frame: false, show: false, icon: ICON, title: 'SCRP Radio', backgroundColor: '#15181d', webPreferences });
     onTop(radioWin);
     guard(radioWin.webContents);
+    radioStyleFixed = false;
+    radioWin.webContents.on('did-start-loading', () => { radioStyleChecked = false; });
     radioWin.webContents.on('did-finish-load', () => syncRadio().catch(()=>{}));
     radioWin.webContents.on('did-finish-load',()=>radioPage()?.send('radio-global-keys',settings.radioKeys && settings.inputHook));
     radioWin.loadURL(settings.radioUrl);
@@ -731,10 +734,20 @@ ipcMain.handle('system-permissions',(e)=>{
 /* The radio page's own minimize and close buttons hide it; it keeps playing. */
 ipcMain.on('radio-open-settings',e=>{if(fromRadio(e))openSettings('radio');});
 ipcMain.on('window', (e, what) => { if (fromRadio(e) && (what === 'minimize' || what === 'close')) radioWin.hide(); });
-/* The page switched looks (or loaded in one the window isn't made for):
-   remember it and open the radio again in the right window. */
+/* The page switched looks: remember it and open the radio again in the
+   right window. */
 ipcMain.on('radio-style', (e, style) => {
-  if (!fromRadio(e) || (style !== 'classic' && style !== 'handheld') || style === settings.radioStyle) return;
+  if (!fromRadio(e) || (style !== 'classic' && style !== 'handheld')) return;
+  /* The page says its look as it loads. If Settings changed the look since,
+     the page catches up instead (once, so a page that can't save it doesn't loop). */
+  const first = !radioStyleChecked;
+  radioStyleChecked = true;
+  if (style === settings.radioStyle) return;
+  if (first && !radioStyleFixed && radioControlPage()) {
+    radioStyleFixed = true;
+    radioControlPage().executeJavaScript(radioSettings.script({style:settings.radioStyle})).then(()=>radioPage()?.reload()).catch(()=>{});
+    return;
+  }
   settings.radioStyle = style;
   save();
   const was = radioWin.isVisible();
@@ -1023,7 +1036,7 @@ function openSettings(page) {
 
 function apply(next) {
   const before = settings;
-  settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar, radioStyle: settings.radioStyle });
+  settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar });
   if (!CAN_FOLLOW) settings.follow = false;
   save();
   if (before.department !== settings.department) callWatch.reset();
@@ -1038,10 +1051,14 @@ function apply(next) {
   }
   if (before.radioMic !== settings.radioMic && radioPage()) { releaseRadio(); radioPage().reload(); }
   if (before.phoneMic !== settings.phoneMic && devices.phone) devices.phone.view.webContents.reload();
-  if (before.radioStyle !== settings.radioStyle && radioControlPage()) {
-    radioControlPage().executeJavaScript(radioSettings.script({style:settings.radioStyle})).then(()=>{
-      const visible=radioWin.isVisible(); radioWin.destroy(); radioWin=null; if(visible)showRadio();
-    }).catch(()=>{});
+  if (before.radioStyle !== settings.radioStyle && alive(radioWin)) {
+    const reopen = () => {
+      if (!alive(radioWin)) return;
+      const visible=radioWin.isVisible(); releaseRadio(); radioWin.destroy(); radioWin=null; if(visible)showRadio();
+    };
+    const page = radioControlPage();
+    if (page) page.executeJavaScript(radioSettings.script({style:settings.radioStyle})).then(reopen, reopen);
+    else reopen();
   }
   if (JSON.stringify(before.radioPreferences)!==JSON.stringify(settings.radioPreferences) && radioPage())
     syncRadio().catch(()=>{});
