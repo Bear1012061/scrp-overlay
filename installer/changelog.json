@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.3.5",
+    "date": "2026-12-17",
+    "notes": [
+      "Find it now finds the MDT on smaller screens, like 1080p."
+    ]
+  },
+  {
     "version": "0.3.4",
     "date": "2026-12-16",
     "notes": [
