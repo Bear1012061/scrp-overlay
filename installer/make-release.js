@@ -8,7 +8,8 @@
      SCRP-Overlay-X.Y.Z-files.sha256 a hash for every file inside app.asar
      SHA256SUMS                      a hash for every download
      latest.json                     what the page and the app's update
-                                     button read
+                                     button read (beta.json for a test
+                                     version, numbered like 0.3.7-beta.1)
 
    Every build carries the same app.asar (the app's code), so one list of
    hashes covers Windows, Mac and Linux. */
@@ -24,6 +25,8 @@ const DIST = path.join(ROOT, 'dist');
 const OUT = path.join(DIST, 'release');
 const pkg = require('../package.json');
 const V = pkg.version;
+const { channelOf } = require('../updater');
+const { manifestName } = require('./sign');
 
 const sha256 = buf => crypto.createHash('sha256').update(buf).digest('hex');
 const hashFile = f => sha256(fs.readFileSync(f));
@@ -119,6 +122,7 @@ function main() {
   if (!now) throw new Error(`installer/changelog.json has no entry for ${V}`);
   const manifest = {
     version: V,
+    ...(channelOf(V) === 'beta' ? { channel: 'beta' } : {}),
     // The Windows fields stay at the top for copies of the app from before Mac and Linux.
     file: platforms.win.file, size: platforms.win.size, sha256: platforms.win.sha256,
     notes: now.notes,
@@ -130,10 +134,11 @@ function main() {
     files: fileHashes.length,
     source: extras.source, review: extras.review, hashes: extras.files,
     prompt: PROMPT,
-    changelog: CHANGELOG,
+    // A stable release lists stable versions only; a test one lists everything.
+    changelog: channelOf(V) === 'beta' ? CHANGELOG : CHANGELOG.filter(c => channelOf(c.version) === 'stable'),
   };
-  fs.writeFileSync(path.join(OUT, 'latest.json'), JSON.stringify(manifest, null, 2) + '\n');
-  console.log(`release ${V} in ${path.relative(ROOT, OUT)}: app.asar ${asarHash}, ${fileHashes.length} files`);
+  fs.writeFileSync(path.join(OUT, manifestName(V)), JSON.stringify(manifest, null, 2) + '\n');
+  console.log(`release ${V} (${manifestName(V)}) in ${path.relative(ROOT, OUT)}: app.asar ${asarHash}, ${fileHashes.length} files`);
 }
 
 const TEXT = /\.(js|json|html|css|md|nsh|txt)$/i;

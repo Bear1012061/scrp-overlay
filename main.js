@@ -1110,6 +1110,7 @@ function apply(next) {
     syncRadio().catch(()=>{});
   if (before.radioSize !== settings.radioSize) resizeRadio();
   if (before.screenshots !== settings.screenshots) reprotect();
+  if (before.testUpdates !== settings.testUpdates) checkUpdate(false);
   if (before.phoneUrl !== settings.phoneUrl && devices.phone) { devices.phone.app = null; phoneApp(null); }
   if (before.radioUrl !== settings.radioUrl && alive(radioWin)) radioWin.loadURL(settings.radioUrl);
   if (before.autoPhoneHdr !== settings.autoPhoneHdr || before.hdrBoost !== settings.hdrBoost) { if (isOpen('phone')) place('phone'); updateTabs(); }
@@ -1811,14 +1812,17 @@ async function checkUpdate(quiet) {
   if (['checking', 'downloading', 'installing'].includes(update.state)) return updateView();
   update = { ...update, state: 'checking', error: '' };
   sendUpdate();
-  let d = null;
-  try {
-    const r = await session.defaultSession.fetch(updateUrl('latest.php'), { cache: 'no-store' });
-    d = r.ok ? await r.json() : null;
-  } catch (e) { d = null; }
-  const m = UPDATE_KEY && updater.verifiedManifest(d, UPDATE_KEY);
+  const read = async page => {
+    try { const r = await session.defaultSession.fetch(updateUrl(page), { cache: 'no-store' }); return r.ok ? await r.json() : null; }
+    catch (e) { return null; }
+  };
+  // Stable, and with test versions on, whichever is newer of stable and the
+  // test version (there may be no test version out).
+  const [d, t] = await Promise.all([read('latest.php'), settings.testUpdates ? read('latest.php?channel=beta') : null]);
+  const m = UPDATE_KEY && updater.newest(updater.verifiedManifest(d, UPDATE_KEY),
+    t ? updater.verifiedManifest(t, UPDATE_KEY, undefined, 'beta') : null);
   if (!m) {
-    update = { ...update, latest: null, state: 'error', error: d ? 'signature' : 'check' };
+    update = { ...update, latest: null, state: 'error', error: d || t ? 'signature' : 'check' };
     sendUpdate();
     return updateView();
   }
@@ -1829,7 +1833,7 @@ async function checkUpdate(quiet) {
     s.updateSeen = m.version;
     writeJson('notices.json', s);
     const one = canInstall();
-    showCard({ app: 'update', appName: 'Updates', key: 'update', title: `Version ${m.version} is ready`,
+    showCard({ app: 'update', appName: 'Updates', key: 'update', title: `${m.channel === 'beta' ? 'Test version' : 'Version'} ${m.version} is ready`,
       body: one ? 'It takes about a minute, then the app opens again.' : 'Click to get it from the download page.',
       actions: one ? [['update', 'Update now']] : [] });
   }
@@ -1873,7 +1877,7 @@ async function installUpdate() {
     fh = await fs.promises.open(file, 'wx', 0o600);
     await updater.download({
       fetch: (u, o) => session.defaultSession.fetch(u, o),
-      url: updateUrl('download.php?v=' + m.version + (m.key === 'win' ? '' : '&p=' + m.key)), manifest: m,
+      url: updateUrl('download.php?v=' + m.version + (m.key === 'win' ? '' : '&p=' + m.key) + (m.channel === 'beta' ? '&channel=beta' : '')), manifest: m,
       out: { write: c => fh.writeFile(c), close: () => fh.close().catch(() => {}) },
       progress: p => { update.progress = p; if (Date.now() - last > 250) { last = Date.now(); sendUpdate(); } },
     });

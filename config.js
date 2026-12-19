@@ -60,6 +60,7 @@ const DEFAULTS = {
   radioPreferences: null,
   follow: true,   // put SCRP into the game's MDT and phone once lined up
   screenshots: false,   // show our windows in screenshots, recordings and streams
+  testUpdates: false,   // also offer test versions (0.3.7-beta.1 and the like), whichever is newer
   screens: {},    // 'mdt' | 'phone' → the game's device screen, {x, y, width, height}
   bounds: {},     // 'radio', 'radioHandheld' → where it was left
   radioStyle: 'classic',   // the radio page's look: 'classic' or 'handheld' (the page reports it)
@@ -133,8 +134,8 @@ function withDefaults(saved) {
   const out = JSON.parse(JSON.stringify(DEFAULTS));
   if (DEPARTMENTS.some(d => d.key === s.department)) out.department = s.department;
   for (const k of ['phoneUrl', 'radioUrl']) if (isScrpUrl(s[k])) out[k] = s[k];
-  for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton', 'screenshots']) if (typeof s[k] === 'boolean') out[k] = s[k];
-  if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
+  for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton', 'screenshots', 'testUpdates']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}(-(beta|rc)\.\d{1,3})?$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
   const pg = s.phoneGrid, num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
   if (pg && num(pg.row0, 0.14, 0.26) && num(pg.pitch, 0.13, 0.22) && (pg.home === 'button' || (pg.home === 'bar' && num(pg.barY, 0.94, 1))))
     out.phoneGrid = { row0: pg.row0, pitch: pg.pitch, home: pg.home, ...(pg.home === 'bar' ? { barY: pg.barY } : {}), corner: num(pg.corner, 0, 0.2) ? pg.corner : 0 };

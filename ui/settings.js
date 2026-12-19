@@ -77,7 +77,7 @@ function render(state) {
   $('follow').checked = s.follow;
   $('follow').disabled = !state.canFollow;
   $('followNote').textContent = state.windows ? 'Keep Roblox on screen while you line up.' : 'Finding the game\'s MDT and phone only works on Windows. Here, the MDT, phone and radio open as their own windows.';
-  for (const id of ['radioEnabled','radioKeys','radioMic','phoneMic','autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton', 'screenshots']) $(id).checked = s[id];
+  for (const id of ['radioEnabled','radioKeys','radioMic','phoneMic','autoUpdates', 'testUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton', 'screenshots']) $(id).checked = s[id];
   $('quietMdt').disabled = !s.notify;
   $('hotbarState').textContent = !s.screens.phone ? "Line up the phone first (Game & alignment). That also finds the game's tool bar."
     : s.hotbar ? (state.seen.hotbar ? "Found the game's tool bar. It's showing now." : "Found the game's tool bar. It's hidden right now.")
@@ -191,7 +191,7 @@ $('alpr').addEventListener('change', e => save({ alpr: e.target.checked }));
 $('callAlerts').addEventListener('change', e => save({ callAlerts: e.target.checked }));
 $('radioSize').addEventListener('change', e => save({ radioSize: e.target.value }));
 $('follow').addEventListener('change', e => save({ follow: e.target.checked }));
-for (const id of ['radioEnabled','radioKeys','radioMic','phoneMic','autoUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton', 'screenshots']) $(id).addEventListener('change', e => save({ [id]: e.target.checked }));
+for (const id of ['radioEnabled','radioKeys','radioMic','phoneMic','autoUpdates', 'testUpdates', 'inputHook', 'notify', 'quietMdt', 'staffAlerts', 'tabletButton', 'screenshots']) $(id).addEventListener('change', e => save({ [id]: e.target.checked }));
 $('noticeTest').addEventListener('click', () => window.overlay.noticeTest());
 for (const id of ['hdrBoost', 'mdtHdrBoost']) {
   $(id).addEventListener('input', e => save({ ...(id === 'hdrBoost' ? {autoPhoneHdr:false} : {}), [id]: Number(e.target.value) }));
@@ -294,7 +294,7 @@ function renderUpdate(u) {
     idle: `You have version ${u.current}.`,
     checking: 'Checking for updates…',
     current: `You're up to date (version ${u.current}).`,
-    available: `Version ${latest.version} is ready. You have ${u.current}.`,
+    available: `${latest.channel === 'beta' ? 'Test version' : 'Version'} ${latest.version} is ready. You have ${u.current}.`,
     downloading: `Downloading version ${latest.version}… ${Math.round((u.progress || 0) * 100)}%`,
     installing: 'Installing. SCRP Overlay closes and opens again on its own.',
     error: { signature: "This update couldn't be confirmed as coming from SCRP, so it wasn't installed.", check: "Couldn't check for updates. Try again in a bit.", download: "The download didn't finish. Try again.", checksum: "The download didn't come through right. Try again." }[u.error] || 'Something went wrong. Try again.',

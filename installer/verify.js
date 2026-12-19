@@ -3,7 +3,9 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { verifiedManifest } = require('../updater');
 const [metadata, file, platform = 'win'] = process.argv.slice(2);
-const manifest = verifiedManifest(JSON.parse(fs.readFileSync(metadata, 'utf8').replace(/^\uFEFF/, '')), platform);
+const data = JSON.parse(fs.readFileSync(metadata, 'utf8').replace(/^\uFEFF/, ''));
+// beta.json (a test version) is checked as one; latest.json as stable.
+const manifest = verifiedManifest(data, platform, undefined, data && data.channel === 'beta' ? 'beta' : 'stable');
 if (!manifest) throw Error('Invalid signature or manifest');
 if (fs.statSync(file).size !== manifest.size ||
     crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== manifest.sha256) throw Error('File mismatch');

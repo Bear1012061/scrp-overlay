@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
-const { signRelease } = require('../installer/sign');
+const { signRelease, manifestName } = require('../installer/sign');
 const { verifiedManifest } = require('../updater');
 const { phoneWhite, plan } = require('../game');
 const detect = require('../detect');
@@ -33,6 +33,28 @@ test('signed updates bind the platform, metadata and actual file', t => {
   bytes[0]++;
   fs.writeFileSync(installer,bytes);
   assert.throws(() => signRelease(dir,keys.privateKey,key), /mismatch/);
+});
+
+test('a test release is signed as one, and its signature is no good as stable', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scrp-test-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const bytes = Buffer.alloc(1000000, 5);
+  const manifest = {version:'1.0.1-beta.1', channel:'beta', file:'SCRP-Overlay-Setup-1.0.1-beta.1.exe', size:bytes.length,
+    sha256:crypto.createHash('sha256').update(bytes).digest('hex'), notes:['test']};
+  fs.writeFileSync(path.join(dir,manifest.file), bytes);
+  fs.writeFileSync(path.join(dir,'beta.json'), JSON.stringify(manifest));
+  const keys = crypto.generateKeyPairSync('ed25519');
+  const key = keys.publicKey.export({format:'pem',type:'spki'});
+  assert.equal(manifestName('1.0.1-beta.1'), 'beta.json');
+  assert.equal(manifestName('1.0.1'), 'latest.json');
+  const signed = signRelease(dir,keys.privateKey,key,'beta.json');
+  assert.equal(verifiedManifest(signed,'win',key,'beta').version,'1.0.1-beta.1');
+  assert.equal(verifiedManifest(signed,'win',key),null);
+  // Relabelled as stable with the same signature: refused.
+  const asStable = {...signed, version:'1.0.1', file:'SCRP-Overlay-Setup-1.0.1.exe'};
+  delete asStable.channel;
+  assert.equal(verifiedManifest(asStable,'win',key),null);
+  assert.throws(() => signRelease(dir,keys.privateKey,key,'latest.json'));
 });
 
 test('phone white respects SDR, rejects dark patches and limits HDR', () => {

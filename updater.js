@@ -1,7 +1,13 @@
 'use strict';
 /* Updates: civ.scrpmdt.com/overlay/latest.php says which version is out
    ({version, file, size, sha256, notes, platforms}); download.php hands
-   over the file. The app downloads it and checks its size and SHA-256
+   over the file.
+
+   Two channels. Stable (latest.php) is for everyone. Test versions
+   (latest.php?channel=beta), numbered like 0.3.7-beta.1 or 0.3.7-rc.1, are
+   for people who turn them on in Settings; they get whichever of the two is
+   newer, so with no test version out they just get stable. A test
+   manifest's signature covers its channel, so it can't pass as stable. The app downloads it and checks its size and SHA-256
    against what latest.php said before using it (main.js puts it in place).
 
    Nothing here touches the network itself: `fetch` and the file writer are
@@ -9,16 +15,34 @@
 
 const crypto = require('crypto');
 
-/** 1 if a is newer than b, -1 if older, 0 if the same ("1.2.10" > "1.2.9"). */
+const STABLE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const TEST = /^\d{1,4}\.\d{1,4}\.\d{1,4}-(beta|rc)\.\d{1,3}$/;
+const CHANNELS = ['stable', 'beta'];
+
+/** stable or beta, from a version number. */
+const channelOf = v => (TEST.test(String(v)) ? 'beta' : 'stable');
+
+/**
+ * 1 if a is newer than b, -1 if older, 0 if the same ("1.2.10" > "1.2.9").
+ * A test version comes before its release: 0.3.7-beta.2 < 0.3.7-rc.1 < 0.3.7.
+ */
 function compareVersions(a, b) {
-  const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
-  const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
+  const split = v => { const [core, pre = ''] = String(v).split('-'); return [core.split('.').map(n => parseInt(n, 10) || 0), pre]; };
+  const [pa, ra] = split(a), [pb, rb] = split(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
     const d = (pa[i] || 0) - (pb[i] || 0);
     if (d) return d > 0 ? 1 : -1;
   }
-  return 0;
+  if (ra === rb) return 0;
+  if (!ra || !rb) return ra ? -1 : 1;
+  const [la, na] = ra.split('.'), [lb, nb] = rb.split('.');
+  if (la !== lb) return la > lb ? 1 : -1;   // beta before rc
+  const d = (parseInt(na, 10) || 0) - (parseInt(nb, 10) || 0);
+  return d ? (d > 0 ? 1 : -1) : 0;
 }
+
+/** The newer of two checked manifests (either may be null). */
+const newest = (a, b) => (!a ? b : !b ? a : compareVersions(b.version, a.version) > 0 ? b : a);
 
 /** Which download this copy updates from. */
 function platformKey(platform = process.platform, arch = process.arch) {
@@ -37,12 +61,14 @@ const FILE_NAME = {
 /**
  * What latest.php said, checked; null if it doesn't make sense. The
  * Windows installer is at the top level; the Mac and Linux downloads
- * are under `platforms`. `key` picks which one this copy wants.
+ * are under `platforms`. `key` picks which one this copy wants, `channel`
+ * which list it came from: a stable one is a plain version, a test one is
+ * marked "channel": "beta" and numbered like 0.3.7-beta.1.
  */
-function readManifest(d, key = 'win') {
-  if (!d || typeof d !== 'object' || !Object.hasOwn(FILE_NAME, key)) return null;
+function readManifest(d, key = 'win', channel = 'stable') {
+  if (!d || typeof d !== 'object' || !Object.hasOwn(FILE_NAME, key) || !CHANNELS.includes(channel)) return null;
   const version = String(d.version || '');
-  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) return null;
+  if (channel === 'stable' ? !STABLE.test(version) || d.channel !== undefined : !TEST.test(version) || d.channel !== 'beta') return null;
   const f = key === 'win' ? d : (d.platforms && typeof d.platforms === 'object' ? d.platforms[key] : null);
   if (!f || typeof f !== 'object') return null;
   const file = String(f.file || '');
@@ -52,7 +78,8 @@ function readManifest(d, key = 'win') {
   if (!Number.isInteger(size) || size < 1e6 || size > 600e6) return null;
   if (!/^[0-9a-f]{64}$/.test(sha256)) return null;
   const notes = (Array.isArray(d.notes) ? d.notes : []).map(n => String(n).slice(0, 200)).filter(Boolean).slice(0, 12);
-  return { version, key, file, size, sha256, notes };
+  // A stable manifest reads (and is signed) exactly as before channels.
+  return channel === 'stable' ? { version, key, file, size, sha256, notes } : { version, key, file, size, sha256, notes, channel };
 }
 
 /**
@@ -86,9 +113,9 @@ function payload(manifest) {
   return Buffer.from('SCRP Overlay update v1\n' + JSON.stringify(manifest));
 }
 
-function verifiedManifest(data, platform, publicKey = require('./update-key.json').publicKey) {
+function verifiedManifest(data, platform, publicKey = require('./update-key.json').publicKey, channel = 'stable') {
   try {
-    const manifest = readManifest(data, platform);
+    const manifest = readManifest(data, platform, channel);
     const signature = data?.signatures?.[platform];
     if (!manifest || !publicKey || typeof signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return null;
     const key = crypto.createPublicKey(publicKey);
@@ -97,4 +124,4 @@ function verifiedManifest(data, platform, publicKey = require('./update-key.json
   } catch { return null; }
 }
 
-module.exports = { payload, verifiedManifest, compareVersions, platformKey, readManifest, download };
+module.exports = { payload, verifiedManifest, compareVersions, newest, channelOf, platformKey, readManifest, download };
