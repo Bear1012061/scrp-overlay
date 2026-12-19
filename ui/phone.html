@@ -8,13 +8,15 @@
   /* The game's phone home screen, with SCRP's apps in the same grid. Sizes
      come from main (fractions of the game's phone screen, erlc.js), so the
      icons land where the game's own do. */
-  :root { --w: 304px; --top: 0px; --bar: 38px; --screen: #ffffff; }
+  :root { --w: 304px; --top: 0px; --bar: 38px; --screen: #ffffff; --foot: 0px; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; color: #26313c;
     font-family: "Segoe UI", system-ui, sans-serif; background: var(--screen); }
   button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
 
-  #home, #app { position: absolute; inset: 0; }
+  #home, #app { position: absolute; inset: 0 0 var(--foot) 0; }
+  /* The newer phones' home bar, where the game draws it; a click there goes home. */
+  #homeBar { position: absolute; left: 25%; right: 25%; border-radius: 99px; background: #6e7176; display: none; pointer-events: none; }
   #app { display: none; }
   body.in-app #home { display: none; }
   body.in-app #app { display: block; }
@@ -176,6 +178,7 @@
   <div class="fail" id="fail"></div>
   <div id="screen"></div>
 </div>
+<div id="homeBar"></div>
 <div id="lock"><div class="lk-time" id="lkTime"></div><div class="lk-date" id="lkDate"></div>
   <div class="lk-head"><span>Notifications</span><button id="lkClear">Clear</button></div>
   <div class="lk-list" id="lkList"></div><div class="lk-hint"><button id="lkDone">Done</button></div><div class="lk-bar"></div></div>

@@ -896,6 +896,14 @@ window.overlay.onLayout(l => {
   if (l.look) root.setProperty('--screen', l.look.screen);
   root.setProperty('--top', l.top + 'px');
   root.setProperty('--bar', l.appBar + 'px');
+  root.setProperty('--foot', (l.foot || 0) + 'px');
+  const homeBar = document.getElementById('homeBar');
+  homeBar.style.display = l.foot ? 'block' : 'none';
+  if (l.foot) {
+    const thick = Math.max(2, Math.round(H * 0.0066));
+    homeBar.style.height = thick + 'px';
+    homeBar.style.top = Math.round(l.barY * H - l.originY - thick / 2) + 'px';
+  }
   // The top row sits where the game's weather and clock do.
   const row = document.getElementById('topRow');
   row.style.top = l.top + 'px';

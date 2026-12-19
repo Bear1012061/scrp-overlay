@@ -199,6 +199,48 @@ function findPhoneByApps(bmp, w, h) {
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
 }
 
+/**
+ * A lined-up phone's own layout, measured on its home screen: where its
+ * first two rows of apps are (the notch and punch-hole phones sit theirs a
+ * little higher than the classic one), and whether it has a home button
+ * below the screen or a grey home bar on it, and how round the screen's
+ * bottom corners are (a fraction of its width). s is the lined-up screen in
+ * the bitmap's pixels. Null when the apps can't be seen.
+ */
+function phoneGrid(bmp, w, h, s) {
+  const { ICON, COLS } = erlc.PHONE;
+  const size = ICON * s.width, colX = s.x + COLS[0] * s.width;
+  const first = vividBlobs(bmp, w, h)
+    .filter(b => Math.abs(b.x - colX) <= size * 0.2 && Math.abs(b.w - size) <= size * 0.25 && b.y > s.y && b.y < s.y + s.height * 0.6)
+    .sort((a, b) => a.y - b.y);
+  if (first.length < 2) return null;
+  const row0 = (first[0].y - s.y) / s.height, pitch = (first[1].y - first[0].y) / s.height;
+  if (row0 < 0.14 || row0 > 0.26 || pitch < 0.13 || pitch > 0.22) return null;
+  // The home bar: a grey line across the middle of the screen's bottom,
+  // with the screen's white either side of it.
+  // A round corner leaves the frame showing along the diagonal into it,
+  // r(1 - 1/√2) of it for a radius r (past whatever is behind the phone,
+  // where the frame curves away from the corner too).
+  const bx = Math.round(s.x), by = Math.round(s.y + s.height) - 1, max = s.width * 0.08;
+  const lightAt = t => by - t >= 0 && bx + t < w && Math.min(...px(bmp, w, bx + t, by - t)) > 200;
+  let t = 0;
+  while (t < max && lightAt(t)) t++;
+  const frameFrom = t;
+  while (t < max && !lightAt(t)) t++;
+  const corner = t < max && t > frameFrom ? Math.min(0.2, t / (1 - Math.SQRT1_2) / s.width) : 0;
+  const at = (fx, y) => px(bmp, w, Math.round(s.x + fx * s.width), y);
+  const grey = p => Math.max(...p) < 170 && Math.min(...p) > 60 && Math.max(...p) - Math.min(...p) < 30;
+  const white = p => Math.min(...p) > 200;
+  for (let y = Math.round(s.y + s.height * 0.95); y < Math.min(h, s.y + s.height); y++) {
+    if ([0.35, 0.5, 0.65].every(f => grey(at(f, y))) && white(at(0.15, y)) && white(at(0.85, y))) {
+      let end = y;
+      while (end + 1 < h && grey(at(0.5, end + 1))) end++;
+      return { row0, pitch, home: 'bar', barY: ((y + end) / 2 - s.y) / s.height, corner };
+    }
+  }
+  return { row0, pitch, home: 'button', corner };
+}
+
 const hex = ([r, g, b]) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 
 /** Average colour of a rect (pixels), skipping nothing; for flat areas. */
@@ -353,4 +395,4 @@ function scanTools(bmp, w, h, top, center, scale) {
   return best;
 }
 
-module.exports = { findMdt, findPhone, findHotbar, look, validLook, DEFAULT_LOOK, GAME };
+module.exports = { findMdt, findPhone, phoneGrid, findHotbar, look, validLook, DEFAULT_LOOK, GAME };

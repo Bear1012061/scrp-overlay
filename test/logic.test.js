@@ -149,6 +149,31 @@ test('in the game\'s phone, ours keeps its status bar and takes the free app slo
   assert.strictEqual(erlc.phoneLayout(PHONE_SCREEN, false).top, l.statusH);
 });
 
+test('a newer phone uses its own measured rows and its home bar', () => {
+  // The notch phone: 363x757, rows a little higher than the classic phone's.
+  const screen = { x: 819, y: 227, width: 363, height: 757 };
+  const grid = { row0: 0.1902, pitch: 0.1731, home: 'bar', barY: 0.9875, corner: 0.15 };
+  const l = erlc.phoneLayout(screen, true, grid);
+  near(erlc.slotRect(screen, 0, grid).y, 371, 'first row, where the game draws it');
+  near(l.tab.y, 633, 'free slot on the third row');
+  assert.ok(l.foot > 15 && l.foot < 35, 'a strip kept clear for the home bar');
+  assert.ok(erlc.inside({ x: 1000, y: 980 }, l.homeButton), 'the home bar');
+  assert.ok(!erlc.inside({ x: 1000, y: 1000 }, l.homeButton), 'not below the screen');
+  near(l.corner, 55, 'round corners');
+  // Without a measurement it's the classic phone.
+  assert.strictEqual(erlc.phoneLayout(screen, true).foot, 0);
+});
+
+test('a saved phone measurement is kept only when it makes sense', () => {
+  const kept = g => config.withDefaults({ phoneGrid: g }).phoneGrid;
+  assert.deepStrictEqual(kept({ row0: 0.19, pitch: 0.173, home: 'bar', barY: 0.987, corner: 0.15 }),
+    { row0: 0.19, pitch: 0.173, home: 'bar', barY: 0.987, corner: 0.15 });
+  assert.deepStrictEqual(kept({ row0: 0.2, pitch: 0.175, home: 'button', barY: 0.5 }), { row0: 0.2, pitch: 0.175, home: 'button', corner: 0 });
+  assert.strictEqual(kept({ row0: 0.5, pitch: 0.17, home: 'button' }), null);
+  assert.strictEqual(kept({ row0: 0.19, pitch: 0.17, home: 'bar' }), null, 'a bar needs its height');
+  assert.strictEqual(kept('x'), null);
+});
+
 test('first guesses keep the game\'s shapes and fit the display', () => {
   const display = { x: 0, y: 0, width: 2560, height: 1440 };
   for (const d of ['mdt', 'phone']) {

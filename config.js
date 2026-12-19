@@ -75,6 +75,7 @@ const DEFAULTS = {
   lastVersion: '',    // the version that last ran, to show what's new after an update
   tabletButton: true, // the worker tablet's button beside the game's tools
   hotbar: null,       // where that button goes: {x, y, d}, found when the phone is lined up
+  phoneGrid: null,    // this phone's app rows and home control, measured when it's lined up (find.phoneGrid)
 };
 
 /* Sign-in pages a panel may show besides the SCRP sites themselves. */
@@ -134,6 +135,9 @@ function withDefaults(saved) {
   for (const k of ['phoneUrl', 'radioUrl']) if (isScrpUrl(s[k])) out[k] = s[k];
   for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton', 'screenshots']) if (typeof s[k] === 'boolean') out[k] = s[k];
   if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
+  const pg = s.phoneGrid, num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
+  if (pg && num(pg.row0, 0.14, 0.26) && num(pg.pitch, 0.13, 0.22) && (pg.home === 'button' || (pg.home === 'bar' && num(pg.barY, 0.94, 1))))
+    out.phoneGrid = { row0: pg.row0, pitch: pg.pitch, home: pg.home, ...(pg.home === 'bar' ? { barY: pg.barY } : {}), corner: num(pg.corner, 0, 0.2) ? pg.corner : 0 };
   const hb = s.hotbar;
   if (hb && typeof hb === 'object' && [hb.x, hb.y, hb.d].every(v => typeof v === 'number' && Number.isFinite(v)) && hb.d >= 16 && hb.d <= 400) {
     out.hotbar = { x: Math.round(hb.x), y: Math.round(hb.y), d: Math.round(hb.d) };

@@ -210,22 +210,37 @@ function place(name) {
     d.view.setVisible(d.mode === 'site');
     d.view.webContents.setZoomFactor(Math.max(0.6, Math.min(1, l.panel.width / 1280)));
   } else {
-    const l = erlc.phoneLayout(s, ig);
+    const l = erlc.phoneLayout(s, ig, settings.phoneGrid);
     d.win.setBounds(l.panel);
+    // Round bottom corners, like the newer phones' screens, so the frame shows.
+    if (process.platform !== 'darwin') d.win.setShape(ig ? roundBottom(l.panel.width, l.panel.height, l.corner) : []);
     const appBar = Math.round(PHONE_APP_BAR * s.height);
     viewTop = l.top + appBar;
     page = {
       inGame: ig, top: l.top, appBar, originY: l.panel.y - s.y, screenW: s.width, screenH: s.height,
-      grid: { cols: erlc.PHONE.COLS, row0: erlc.PHONE.ROW0, pitch: erlc.PHONE.ROW_PITCH, icon: erlc.PHONE.ICON, topRowEnd: erlc.PHONE.TOP_ROW_END },
+      grid: { cols: erlc.PHONE.COLS, row0: l.grid.row0, pitch: l.grid.pitch, icon: erlc.PHONE.ICON, topRowEnd: erlc.PHONE.TOP_ROW_END },
+      foot: ig ? l.foot : 0, barY: l.grid.barY,
       apps: config.PHONE_APPS.map(a => ({ id: a.id, name: a.name })),
     };
-    d.view.setBounds({ x: 0, y: viewTop, width: l.panel.width, height: l.panel.height - viewTop });
+    d.view.setBounds({ x: 0, y: viewTop, width: l.panel.width, height: l.panel.height - viewTop - page.foot });
     d.view.webContents.setZoomFactor(Math.max(0.5, Math.min(1, l.panel.width / 360)));
   }
   page.look = lookOf(name);
   page.hdrBoost = boostFor(name);
   if (name === 'phone') page.dots = dotCounts();
   d.win.webContents.send('layout', page);
+}
+
+/* A window shape with its bottom corners rounded off, in 2px bands. */
+function roundBottom(width, height, r) {
+  if (r < 3 || r * 2 > Math.min(width, height)) return [];
+  const rects = [{ x: 0, y: 0, width, height: height - r }];
+  for (let y = height - r; y < height; y += 2) {
+    const dy = Math.min(y + 2, height) - (height - r);   // below the corners' centres
+    const inset = Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy)));
+    rects.push({ x: inset, y, width: width - 2 * inset, height: Math.min(2, height - y) });
+  }
+  return rects;
 }
 
 /* mode, for the MDT: 'site' (the department's MDT), 'lookup' or 'cad'. */
@@ -292,7 +307,7 @@ function updateTabs() {
     if (!alive(t)) t = makeTab(name);
     if (!t.tabReady) continue;
     const s = screenOf(dev);
-    const r = name === 'phone' ? erlc.phoneLayout(s, true).tab : erlc.mdtLayout(s, true)[RAIL[name]];
+    const r = name === 'phone' ? erlc.phoneLayout(s, true, settings.phoneGrid).tab : erlc.mdtLayout(s, true)[RAIL[name]];
     // The phone icon gets room below for its shadow.
     t.setBounds(name === 'phone' ? { ...r, height: r.height + Math.round(r.height * 0.08) } : r);
     const on = isOpen(dev) && (dev !== 'mdt' || mdtMode() === (name === 'mdt' ? 'site' : name));
@@ -415,7 +430,7 @@ function onReadings(r) {
 }
 
 function overHome() {
-  return inGame('phone') && erlc.inside(screen.getCursorScreenPoint(), erlc.phoneLayout(screenOf('phone'), true).homeButton);
+  return inGame('phone') && erlc.inside(screen.getCursorScreenPoint(), erlc.phoneLayout(screenOf('phone'), true, settings.phoneGrid).homeButton);
 }
 
 // Follow a drag only if the game actually moved both bezel landmarks.
@@ -471,7 +486,7 @@ function onClick(p) {
     if ((erlc.inside(pt, l.rail) && !ours) || erlc.inside(pt, l.gameClose)) hideDevice('mdt');
   }
   if (inGame('phone') && !lining) {
-    const s = screenOf('phone'), l = erlc.phoneLayout(s, true);
+    const s = screenOf('phone'), l = erlc.phoneLayout(s, true, settings.phoneGrid);
     if (erlc.inside(pt, l.homeButton)) { if (isOpen('phone')) hideDevice('phone'); return; }
     const bezel = { x: s.x - s.width * .06, y: s.y - s.height * .14, width: s.width * 1.12, height: s.height * 1.28 };
     if (erlc.inside(pt, bezel) && (!isOpen('phone') || !erlc.inside(pt, l.panel))) {
@@ -616,7 +631,11 @@ async function finishLineUp(keep) {
         settings.learned[lm] = { display: String(display.id), rects, sig: detect.signatureOf(full.bitmap, full.width, full.height, rects), threshold: old ? old.threshold : detect.DEFAULT_THRESHOLD };
         latches[lm] = newLatch();
       }
-      if (name === 'phone') learnHotbar(full, display, s);
+      if (name === 'phone') {
+        // This phone's own rows and home control (the styles differ a little).
+        settings.phoneGrid = find.phoneGrid(full.bitmap, full.width, full.height, toShot(full, s));
+        learnHotbar(full, display, s);
+      }
       save();
       configureWatcher();
       showToast({ message: name === 'mdt' ? 'MDT lined up. Look for the SCRP button in its rail.' : 'Phone lined up. Look for the SCRP app on its home screen.' }, 6000);
@@ -1049,7 +1068,7 @@ function reprotect() {
 
 function apply(next) {
   const before = settings;
-  settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar });
+  settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar, phoneGrid: settings.phoneGrid });
   if (!CAN_FOLLOW) settings.follow = false;
   save();
   if (before.department !== settings.department) callWatch.reset();
@@ -1136,7 +1155,7 @@ ipcMain.handle('forget', (e, name) => {
     delete settings.screens[name];
     delete settings.looks[name];
     for (const lm of LANDMARKS_OF[name]) { delete settings.learned[lm]; delete diff[lm]; latches[lm] = newLatch(); }
-    if (name === 'phone') { settings.hotbar = null; delete settings.learned.hotbar; delete diff.hotbar; latches.hotbar = newLatch('hotbar'); }
+    if (name === 'phone') { settings.hotbar = null; settings.phoneGrid = null; delete settings.learned.hotbar; delete diff.hotbar; latches.hotbar = newLatch('hotbar'); }
     save();
     configureWatcher();
     updateTabs();

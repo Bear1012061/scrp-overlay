@@ -30,7 +30,15 @@ const PHONE = {
   ROW_PITCH: 89.5 / 516,
   FREE_SLOT: 8,               // the game has 8 apps; ours takes the 9th
   HOME_BUTTON: { x: 0.40, y: 1.012, w: 0.2, h: 0.095 },   // below the screen
+  // The newer phones have no button: a grey bar near the bottom of the
+  // screen instead. Ours keeps that strip clear and draws the bar there.
+  HOME_BAR: { x: 0.2, w: 0.6, above: 0.02 },
 };
+
+/* A lined-up phone's own rows (they differ a little between the phone
+   styles) and home control, or the classic phone's. */
+const gridOf = g => g ? { row0: g.row0, pitch: g.pitch, home: g.home, barY: g.barY, corner: g.corner || 0 }
+  : { row0: PHONE.ROW0, pitch: PHONE.ROW_PITCH, home: 'button', corner: 0 };
 
 /* What auto-follow looks at, per landmark: parts of the game's UI that look
    the same whatever page is showing. Our own windows never sit on these. */
@@ -90,25 +98,38 @@ function mdtLayout(screen, inGame) {
   };
 }
 
-/** The phone panel and its pieces. inGame: keep the game's status bar showing. */
-function phoneLayout(screen, inGame) {
+/**
+ * The phone panel and its pieces. inGame: keep the game's status bar
+ * showing. grid: the lined-up phone's measured layout (null: the classic
+ * phone's). foot is the strip at the bottom kept for the home bar; corner
+ * the radius of the screen's round bottom corners.
+ */
+function phoneLayout(screen, inGame, grid = null) {
+  const g = gridOf(grid);
   const statusH = Math.round(PHONE.STATUS_H * screen.height);
   const panel = inGame ? { x: screen.x, y: screen.y + statusH, width: screen.width, height: screen.height - statusH } : { ...screen };
+  const barTop = g.home === 'bar' ? g.barY - PHONE.HOME_BAR.above : 1;
   return {
     panel,
     top: inGame ? 0 : statusH,          // room the page leaves for a status bar of its own
     statusH,
-    tab: slotRect(screen, PHONE.FREE_SLOT),
-    homeButton: at(screen, PHONE.HOME_BUTTON),
+    grid: g,
+    foot: Math.round((1 - barTop) * screen.height),
+    corner: Math.round(g.corner * screen.width),
+    tab: slotRect(screen, PHONE.FREE_SLOT, grid),
+    homeButton: g.home === 'bar'
+      ? at(screen, { x: PHONE.HOME_BAR.x, y: barTop, w: PHONE.HOME_BAR.w, h: 1 - barTop })
+      : at(screen, PHONE.HOME_BUTTON),
   };
 }
 
 /** App slot n (0 = top left, three across) on the phone screen. */
-function slotRect(screen, n) {
+function slotRect(screen, n, grid = null) {
+  const g = gridOf(grid);
   const size = Math.round(PHONE.ICON * screen.width);
   return {
     x: Math.round(screen.x + PHONE.COLS[n % 3] * screen.width),
-    y: Math.round(screen.y + (PHONE.ROW0 + Math.floor(n / 3) * PHONE.ROW_PITCH) * screen.height),
+    y: Math.round(screen.y + (g.row0 + Math.floor(n / 3) * g.pitch) * screen.height),
     width: size, height: size,
   };
 }
