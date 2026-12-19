@@ -148,8 +148,10 @@
   #lock .lk-item .tx { flex: 1; min-width: 0; }
   #lock .lk-item { position: relative; }
   #lock .lk-x { position: absolute; top: .25em; right: .35em; width: 1.4em; height: 1.4em; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-    color: #8a94a0; font-size: 1.05em; line-height: 1; opacity: 0; }
+    color: #8a94a0; font-size: 1.05em; line-height: 1; opacity: .55; }
   #lock .lk-item:hover .lk-x { opacity: 1; }
+  #lock .lk-item { overflow: hidden; flex: none; }
+  #lock .lk-item .hd { padding-right: 1.4em; }
   #lock .lk-x:hover { background: rgba(11, 35, 67, .1); color: #0b2343; }
   #lock .lk-item .hd { display: flex; font-size: .78em; font-weight: 600; color: #6b7682; text-transform: uppercase; letter-spacing: .02em; }
   #lock .lk-item .hd span:last-child { margin-left: auto; text-transform: none; font-weight: 500; }
@@ -158,6 +160,63 @@
   #lock .lk-none { opacity: .7; text-align: center; margin-top: 2em; font-size: calc(var(--w) * 0.042); }
   #lock .lk-hint { font-size: calc(var(--w) * 0.035); opacity: .7; padding: calc(var(--w) * 0.02) 0 calc(var(--w) * 0.05); }
   #lock .lk-bar { width: 34%; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .7); margin-bottom: calc(var(--w) * 0.04); }
+  /* iOS-style touches: screens slide in, buttons give under a press. */
+  #screen.in-fwd { animation: in-fwd .2s cubic-bezier(.2, .8, .3, 1); }
+  #screen.in-back { animation: in-back .2s cubic-bezier(.2, .8, .3, 1); }
+  @keyframes in-fwd { from { transform: translateX(18%); opacity: .3; } }
+  @keyframes in-back { from { transform: translateX(-12%); opacity: .3; } }
+  .cta, .small-btn, .seg button { transition: transform .08s, filter .08s, background .15s; }
+  .cta:not([disabled]):active, .small-btn:not([disabled]):active { transform: scale(.97); filter: brightness(.92); }
+  .cta.light.warn { color: #b4232f; background: #fde2e2; }
+  .chev { color: #9aa3ad; font-weight: 400; margin-left: -.1em; }
+  /* Segmented control (911 text/voice, tip urgency). */
+  .seg { display: flex; background: #e9edf2; border-radius: 10px; padding: 3px; gap: 3px; margin: .3em 0 .7em; }
+  .seg button { flex: 1; padding: .4em 0; border-radius: 8px; font-weight: 600; font-size: .9em; color: #3b4652; }
+  .seg button.on { background: #fff; color: #0b2343; box-shadow: 0 1px 3px rgba(11, 35, 67, .18); }
+  .seg button.on.hot { color: #b4232f; }
+  .field .seg { margin: .3em 0 .25em; }
+  div.field { margin-bottom: .8em; font-weight: 600; color: #0b2343; font-size: .9em; }
+  .hint { display: block; font-weight: 400; color: #5d6672; font-size: .92em; }
+  /* Tips: optional details folded away. */
+  details { background: #fff; border: 1px solid rgba(11, 35, 67, .1); border-radius: 12px; padding: 0 .75em; margin-bottom: .7em; }
+  details[open] { padding-bottom: .4em; }
+  summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: .5em; padding: .65em 0; font-weight: 600; color: #0b2343; font-size: .9em; }
+  summary::-webkit-details-marker { display: none; }
+  summary small { flex: 1; font-weight: 400; color: #5d6672; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  summary::after { content: "›"; color: #9aa3ad; transition: transform .15s; }
+  details[open] summary::after { transform: rotate(90deg); }
+  .link { color: var(--accent, #0b2343); font-weight: 600; font-size: .85em; padding: .2em 0 .3em; }
+  /* An iOS switch. */
+  .switch { display: flex; align-items: center; gap: .7em; background: #fff; border: 1px solid rgba(11, 35, 67, .1); border-radius: 12px; padding: .55em .75em; margin-bottom: .6em; cursor: pointer; }
+  .switch > span { flex: 1; font-weight: 600; color: #0b2343; font-size: .9em; }
+  .switch small { display: block; font-weight: 400; color: #5d6672; }
+  .switch input { position: absolute; opacity: 0; pointer-events: none; }
+  .switch i { flex: none; width: 2.4em; height: 1.45em; border-radius: 999px; background: #d3d9e0; position: relative; transition: background .18s; }
+  .switch i::after { content: ""; position: absolute; top: .12em; left: .12em; width: 1.21em; height: 1.21em; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .18s; }
+  .switch input:checked + i { background: #34c759; }
+  .switch input:checked + i::after { transform: translateX(.95em); }
+  .switch input:disabled + i { opacity: .6; }
+  /* Order status. */
+  .hero { text-align: center; padding: .6em .4em .9em; }
+  .hero b { display: block; font-size: 1.25em; color: #0b2343; }
+  .hero span { display: block; color: #5d6672; font-size: .9em; margin-top: .2em; }
+  .hero.ok b { color: #13744a; }
+  .hero.off b { color: #b4232f; }
+  ol.track { list-style: none; margin: 0; padding: 0; }
+  ol.track li { position: relative; display: flex; align-items: center; gap: .6em; padding: .35em 0; color: #9aa3ad; }
+  ol.track li i { flex: none; width: .85em; height: .85em; border-radius: 50%; border: 2px solid #d3d9e0; background: #fff; z-index: 1; }
+  ol.track li:not(:last-child)::before { content: ""; position: absolute; left: calc(.425em - 1px); top: 1.2em; height: 100%; width: 2px; background: #e1e6ec; }
+  ol.track li.done, ol.track li.now { color: #0b2343; }
+  ol.track li.done i { background: #2f9e6a; border-color: #2f9e6a; }
+  ol.track li.done:not(:last-child)::before { background: #2f9e6a; }
+  ol.track li.now i { border-color: var(--accent, #2f9e6a); background: var(--accent, #2f9e6a); box-shadow: 0 0 0 .25em rgba(61, 99, 214, .18); animation: pulse 1.6s ease-in-out infinite; }
+  ol.track li.now span { font-weight: 700; }
+  ol.track small { margin-left: auto; color: #5d6672; font-size: .8em; }
+  /* 911 voice. */
+  .voice { text-align: center; margin: 1em .5em .6em; color: #3b4652; }
+  .voice .mic { display: inline-flex; width: 3.4em; height: 3.4em; border-radius: 50%; align-items: center; justify-content: center; background: #fde2e2; color: #d62839; }
+  .voice .mic svg { width: 50%; height: 50%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .voice p { margin: .6em 0 0; font-size: .9em; }
   /* The HDR lift (phone.js): over everything, multiplying, never in the way of a click. */
   #hdr { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2147483647; pointer-events: none; mix-blend-mode: multiply; }
 </style>
@@ -183,7 +242,7 @@
 </div>
 <div id="homeBar"></div>
 <div id="lock"><div class="lk-time" id="lkTime"></div><div class="lk-date" id="lkDate"></div>
-  <div class="lk-head"><span>Notifications</span><button id="lkClear">Clear</button></div>
+  <div class="lk-head"><span>Notifications</span><button id="lkClear">Clear all</button></div>
   <div class="lk-list" id="lkList"></div><div class="lk-hint"><button id="lkDone">Done</button></div><div class="lk-bar"></div></div>
 <script src="../civ.js"></script>
 <script src="icons.js"></script>

@@ -1652,13 +1652,26 @@ ipcMain.handle('open-web', (e, where) => {
   // A business's full page, for what the phone can't do itself (map pins).
   // Or one of the civilian pages ("#citations"), to pay, edit and the rest.
   if (!fromUi(e) || typeof where !== 'string') return;
+  const voice = where === '#call-voice';
+  if (voice) where = '#call';
   const pane = /^#(call|tips|warrants|cases|firearms|citations|vehicles|profile)$/.test(where);
   if (!pane && !/^[a-z0-9-]{1,80}$/.test(where)) return;
-  const d = device('phone');
+  const d = device('phone'), wc = d.view.webContents;
+  const url = civClient().base + (pane ? '/' + where : '/b/' + where);
   d.app = 'web:' + where;
-  d.view.webContents.loadURL(civClient().base + (pane ? '/' + where : '/b/' + where));
+  // Voice: the call page with voice picked. The page sets Text as its
+  // civilian view starts, after load, then shows the pane: wait for that.
+  // Back on a call page that is still open, it is shown as it is: loading
+  // it again would hang up a call going there.
+  const pickVoice = "(() => { let n = 0; const t = setInterval(() => { const p = document.getElementById('pane-call');"
+    + " if (p && p.classList.contains('active') && typeof setCallType === 'function') { clearInterval(t); try { setCallType('voice'); } catch (e) {} }"
+    + " else if (++n > 100) clearInterval(t); }, 100); })()";
+  if (!(where === '#call' && wc.getURL() === url && !wc.isLoading() && !wc.isCrashed())) {
+    wc.loadURL(url);
+    if (voice) wc.once('did-finish-load', () => { if (!wc.isDestroyed() && wc.getURL() === url) wc.executeJavaScript(pickVoice).catch(() => {}); });
+  }
   d.view.setVisible(true);
-  d.view.webContents.focus();
+  wc.focus();
 });
 
 /* ── The worker tablet ──────────────────────────────────────── */

@@ -105,7 +105,13 @@ const ago = t => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); ret
 const day = v => { const d = v ? new Date(String(v).replace(' ', 'T')) : null; return d && !isNaN(d) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
 
 let shownGen = -1;   // redrawing the same screen (an option ticked) keeps its scroll
-function show(html) { const top = scr.scrollTop; scr.innerHTML = html; scr.scrollTop = shownGen === gen ? top : 0; shownGen = gen; }
+let navDir = '';     // 'fwd' or 'back': the next new screen slides in from that side
+function show(html) {
+  const top = scr.scrollTop, fresh = shownGen !== gen;
+  scr.innerHTML = html; scr.scrollTop = fresh ? 0 : top; shownGen = gen;
+  if (fresh && navDir) { scr.classList.remove('in-fwd', 'in-back'); void scr.offsetWidth; scr.classList.add('in-' + navDir); }
+  navDir = '';
+}
 function busy() { show('<p class="busy">Loading…</p>'); }
 function title(t) { document.getElementById('appName').textContent = t; }
 
@@ -137,6 +143,7 @@ async function fetchRead(key, req) {
 }
 /* Draw from the cache, then from the server if that changed anything. */
 async function cached(s, key, draw, req) {
+  if (!s.live()) return;   // a newer screen is up (tapped on before this one loaded)
   const hit = cache.get(key);
   if (hit) draw(hit); else busy();
   const r = await fetchRead(key, req);
@@ -169,7 +176,9 @@ function nativeClose() {
   stack = []; gen++;
   clearInterval(timer); timer = null;
 }
-function go(draw, ...args) { stack.push({ draw, args }); run(); }
+function go(draw, ...args) { stack.push({ draw, args }); navDir = 'fwd'; run(); }
+// The screen on top swapped for another (a form for its receipt), sliding in.
+function swap(draw, ...args) { stack.splice(stack.length - 1, 1, { draw, args }); navDir = 'fwd'; run(); }
 function run() {
   clearInterval(timer); timer = null;
   const top = stack[stack.length - 1];
@@ -178,7 +187,7 @@ function run() {
 }
 function nativeBack() {
   if (web) { web = false; window.overlay.phone('app', nativeId); run(); return; }   // hides the page, fresh screen
-  if (stack.length > 1) { stack.pop(); run(); } else home();
+  if (stack.length > 1) { stack.pop(); navDir = 'back'; run(); } else home();
 }
 
 /* Signed in? Asks once, then remembers; a sign-in window the first time.
@@ -332,46 +341,78 @@ function checkout(s, ctx) {
       if (!s.live()) return;
       if (!r || !r.success) { problem = errText(r); draw(); return; }
       cart.length = 0; ctx.form = null; cache.delete('orders');
-      stack.splice(stack.length - 1, 1, { draw: sent, args: [ctx, r] });
-      run();
+      swap(orderStatus, r.order.id, { ...r.order, businessName: biz.name }, r.message || '');
     };
   };
   draw();
 }
 
-function sent(s, ctx, r) {
-  const o = r.order, w = words(ctx.ordering);
-  show(`<div class="note"><h3>${esc(w.thing.charAt(0).toUpperCase() + w.thing.slice(1))} #${esc(o.number)} sent</h3>
-    <p>${esc(r.message || ctx.biz.name + ' will accept it shortly.')}</p><p class="muted">Total ${money(o.total)} · ${esc(modeName(o.fulfilment, ctx.ordering))}</p></div>
-    <button class="cta" id="track"><span>Track it in My orders</span><span>›</span></button>`);
-  $('#track').onclick = () => open(apps.find(a => a.id === 'orders') || { id: 'orders', name: 'My orders' });
+/* One order: where it is, live. Opened right after ordering, and from My orders. */
+function orderStatus(s, id, placed, message) {
+  let armed = false;
+  const find = () => ((cache.get('orders') || {}).orders || []).find(o => o.id === id) || placed;
+  const draw = () => {
+    const o = find();
+    if (!o) { show('<p class="note">This order is no longer in your list.</p>'); return; }
+    const biz = o.businessName || 'the business', at = STEPS.indexOf(o.status), crew = (o.crew || []).map(c => c.name).filter(Boolean);
+    title('#' + o.number);
+    const head = {
+      new: ['Sent to ' + biz, 'Waiting for them to accept it.'],
+      accepted: ['Accepted', crew.length ? crew.join(', ') + ' took it.' : biz + ' has it.'],
+      preparing: ['In progress', crew.length ? crew.join(', ') + ' is on it.' : biz + ' is working on it.'],
+      ready: [o.fulfilment === 'pickup' ? 'Ready to pick up' : 'Ready', o.fulfilment === 'pickup' ? 'Head over to ' + biz + '.' : ''],
+      completed: ['Completed', ''],
+      cancelled: ['Cancelled', o.reason || ''],
+    }[o.status] || [STATUS[o.status] || o.status, ''];
+    const when = { new: o.createdAt, [o.status]: o.updatedAt };
+    show(`<div class="hero ${o.status === 'cancelled' ? 'off' : o.status === 'ready' || o.status === 'completed' ? 'ok' : ''}">
+        <b>${esc(head[0])}</b>${head[1] ? `<span>${esc(head[1])}</span>` : ''}</div>
+      ${o.status !== 'cancelled' ? `<div class="card"><ol class="track">${STEPS.map((x, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">
+        <i></i><span>${x === 'new' ? 'Sent' : esc(STATUS[x])}</span>${when[x] && i <= at ? `<small>${esc(ago(when[x]))}</small>` : ''}</li>`).join('')}</ol></div>` : ''}
+      <div class="card"><div class="t"><span>${esc(biz)}</span><span>${money(o.total)}</span></div>
+        ${(o.items || []).map(l => `<div class="s">${esc(l.qty + '× ' + l.name)}</div>`).join('')}
+        <div class="s">${esc(MODE_NAMES[o.fulfilment] || o.fulfilment)}${o.location ? ' · ' + esc(o.location) : ''}${o.repeat ? ' · ' + esc(REPEATS[o.repeat] || '') : ''}</div>
+        ${o.notes ? `<div class="d">“${esc(o.notes)}”</div>` : ''}</div>
+      ${message && o.status === 'new' ? `<p class="muted">${esc(message)}</p>` : ''}
+      ${o.status === 'new' ? `<button class="cta light warn" id="cancel">${armed ? 'Tap again to cancel' : 'Cancel order'}</button>` : ''}
+      ${o.repeat ? `<button class="cta light" id="norepeat">Stop repeating</button>` : ''}`);
+    const cancel = $('#cancel'), norepeat = $('#norepeat');
+    if (cancel) cancel.onclick = async () => {
+      if (!armed) { armed = true; draw(); return; }
+      armed = false; cancel.disabled = true;
+      const x = await api('order_cancel', { id: o.id }, true);
+      if (!s.live()) return;
+      if (!x || !x.success) { draw(); alertIn(errText(x)); } else refresh();
+    };
+    if (norepeat) norepeat.onclick = async () => {
+      norepeat.disabled = true;
+      const x = await api('order_stop_repeat', { id: o.id }, true);
+      if (!s.live()) return;
+      if (!x || !x.success) { draw(); alertIn(errText(x)); } else refresh();
+    };
+  };
+  const refresh = async () => {
+    const before = JSON.stringify(find());
+    await fetchRead('orders');
+    if (s.live() && JSON.stringify(find()) !== before) draw();
+  };
+  draw();
+  refresh();
+  timer = setInterval(() => { if (s.live()) refresh(); }, 5000);
 }
 
-/* My orders: where each one is, refreshed while it is open. */
+/* My orders: where each one is, refreshed while it is open. Tap one for its status. */
 async function orders(s) {
   title('My orders');
   if (!(await signedIn(s))) return;
-  let armed = '';
   const draw = r => {
     const list = r.orders || [];
-    show(list.length ? list.map(o => `<div class="card"><div class="t"><span>${esc(o.businessName)} · #${esc(o.number)}</span>
-        <span class="tag ${o.status === 'ready' || o.status === 'completed' ? 'ok' : o.status === 'cancelled' ? 'hot' : ''}">${esc(STATUS[o.status] || o.status)}</span></div>
+    show(list.length ? list.map(o => `<button class="card" data-o="${esc(o.id)}"><div class="t"><span>${esc(o.businessName)} · #${esc(o.number)}</span>
+        <span class="tag ${o.status === 'ready' || o.status === 'completed' ? 'ok' : o.status === 'cancelled' ? 'hot' : ''}">${esc(STATUS[o.status] || o.status)}</span><span class="chev">›</span></div>
       ${o.status !== 'cancelled' ? `<div class="steps">${STEPS.map(x => `<i class="${STEPS.indexOf(x) <= STEPS.indexOf(o.status) ? 'done' : ''}"></i>`).join('')}</div>` : `<div class="s">${esc(o.reason || 'Cancelled')}</div>`}
-      ${o.crew && o.crew.length ? `<div class="s">Taken by ${o.crew.map(c => esc(c.name)).join(', ')}</div>` : ''}
-      <div class="s">${(o.items || []).map(l => esc(l.qty + '× ' + l.name)).join(', ')} · ${money(o.total)} · ${ago(o.createdAt)}${o.repeat ? ' · ' + esc(REPEATS[o.repeat] || '') : ''}</div>
-      ${o.status === 'new' || o.repeat ? `<div class="row2">${o.status === 'new' ? `<button class="small-btn warn" data-cancel="${esc(o.id)}">${armed === String(o.id) ? 'Tap again to cancel' : 'Cancel'}</button>` : ''}
-        ${o.repeat ? `<button class="small-btn" data-norepeat="${esc(o.id)}">Stop repeating</button>` : ''}</div>` : ''}</div>`).join('')
+      <div class="s">${(o.items || []).map(l => esc(l.qty + '× ' + l.name)).join(', ')} · ${money(o.total)} · ${ago(o.createdAt)}${o.repeat ? ' · ' + esc(REPEATS[o.repeat] || '') : ''}</div></button>`).join('')
       : '<p class="note">No orders yet. Order from a business in the Order app.</p>');
-    $$('[data-cancel]').forEach(b => { b.onclick = async () => {
-      if (armed !== b.dataset.cancel) { armed = b.dataset.cancel; draw(r); return; }
-      armed = '';
-      const x = await api('order_cancel', { id: b.dataset.cancel }, true);
-      if (!x || !x.success) alertIn(errText(x)); else refresh();
-    }; });
-    $$('[data-norepeat]').forEach(b => { b.onclick = async () => {
-      const x = await api('order_stop_repeat', { id: b.dataset.norepeat }, true);
-      if (!x || !x.success) alertIn(errText(x)); else refresh();
-    }; });
+    $$('[data-o]').forEach(b => { b.onclick = () => go(orderStatus, b.dataset.o, null, ''); });
   };
   const refresh = () => cached(s, 'orders', draw);
   await refresh();
@@ -434,32 +475,54 @@ async function profile(s) {
 /* ── 911 ─────────────────────────────────────────────────────────
    A text call, the same call the site places: the board answers it, or the
    AI dispatcher when nobody is on. It keeps running while you use other
-   apps (a red bar on the home screen goes back to it). Voice calls use the
-   microphone and stay on the full page. */
+   apps (a red bar on the home screen goes back to it). A voice call is the
+   site's own call screen, opened here in the phone with voice picked: it
+   needs the microphone, and the human dispatcher's audio runs there. */
 let call = null;          // {id, token, data, sending}
 let callTimer = null, ticking = false;
+let callMode = (() => { try { return localStorage.getItem('callMode') === 'voice' ? 'voice' : 'text'; } catch { return 'text'; } })();
 const myName = () => { const p = (cache.get('record') || {}).profile || {}; return p.display_name || (me && me.user && me.user.name) || ''; };
 
 async function call911(s) {
   title('911');
   if (call) { stack.splice(stack.length - 1, 1, { draw: callChat, args: [] }); run(); return; }
   const f = { name: myName(), loc: '', msg: '', auto: false };
-  let problem = '', busyCall = false;
+  let problem = '', busyCall = false, mic = true;
   const draw = () => {
     const d = cache.get('dispatch');
     const on = d && d.dispatcher_online === true;
-    show(`<div class="card"><div class="t"><span>${!d ? 'Dispatch status unknown' : on ? 'Dispatch is on duty' : 'No dispatcher on duty'}</span>
+    const status = `<div class="card"><div class="t"><span>${!d ? 'Dispatch status unknown' : on ? 'Dispatch is on duty' : 'No dispatcher on duty'}</span>
         <span class="dot" style="background:${on ? '#2f9e6a' : '#9aa3ad'}"></span></div>
-        <div class="s">${on ? 'A dispatcher will answer.' : 'The AI dispatcher answers. Roleplay only.'}</div></div>
+        <div class="s">${on ? 'A dispatcher will answer.' : 'The AI dispatcher answers. Roleplay only.'}</div></div>`;
+    const seg = `<div class="seg" role="tablist"><button data-m="text" class="${callMode === 'text' ? 'on' : ''}">Text</button><button data-m="voice" class="${callMode === 'voice' ? 'on' : ''}">Voice</button></div>`;
+    if (callMode === 'voice') {
+      show(`${seg}${status}
+        <div class="voice"><span class="mic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+          <p>Talk to dispatch with your microphone. The call screen opens right here on the phone.</p></div>
+        ${mic ? '' : `<div class="banner">The phone isn't allowed to use your microphone. <button class="small-btn" id="micOn">Allow</button></div>`}
+        <div class="foot"><button class="cta" id="voice" ${mic ? '' : 'disabled'}><span>Call 911</span><span>›</span></button></div>`);
+    } else {
+      show(`${seg}${status}
       <label class="field">Where are you? ${f.auto ? '<span class="tag on">IN GAME</span>' : ''}<input id="loc" maxlength="190" placeholder="Street, intersection or landmark" value="${esc(f.loc)}"></label>
       <label class="field">What's happening? <textarea id="msg" rows="3" maxlength="1000" placeholder="Who, what, anyone hurt?">${esc(f.msg)}</textarea></label>
       <label class="field">Your name <input id="name" maxlength="80" placeholder="Caller name" value="${esc(f.name)}"></label>
       ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-      <button class="cta" id="dial" ${busyCall ? 'disabled' : ''}><span>${busyCall ? 'Connecting…' : 'Call 911'}</span><span>›</span></button>
-      <button class="cta light" id="full">Voice call on the full page</button>`);
+      <div class="foot"><button class="cta" id="dial" ${busyCall ? 'disabled' : ''}><span>${busyCall ? 'Connecting…' : 'Call 911'}</span><span>›</span></button></div>`);
+    }
+    $$('[data-m]').forEach(b => { b.onclick = () => {
+      if (b.dataset.m === callMode) return;
+      keepForm(); callMode = b.dataset.m; problem = '';
+      try { localStorage.setItem('callMode', callMode); } catch {}
+      draw();
+    }; });
+    if (callMode === 'voice') {
+      $('#voice').onclick = () => openWeb('#call-voice');
+      const allow = $('#micOn');
+      if (allow) allow.onclick = async () => { const st = await window.overlay.save({ phoneMic: true }); mic = !!(st && st.settings && st.settings.phoneMic); if (s.live()) draw(); };
+      return;
+    }
     const keep = () => { f.loc = $('#loc').value; f.msg = $('#msg').value; f.name = $('#name').value; };
     $('#loc').oninput = () => { f.auto = false; };
-    $('#full').onclick = () => openWeb('#call');
     $('#dial').onclick = async () => {
       keep();
       if (!f.loc.trim() && !f.msg.trim()) { problem = 'Say where you are, what is happening, or both.'; draw(); return; }
@@ -474,6 +537,7 @@ async function call911(s) {
     };
   };
   draw();
+  window.overlay.state().then(st => { const m = !(st && st.settings && st.settings.phoneMic === false); if (s.live() && m !== mic) { mic = m; keepForm(); draw(); } });
   // Where you are in game, filled in unless you have typed your own.
   if (!cache.get('dispatch')) fetchRead('dispatch').then(() => { if (s.live() && !busyCall) { keepForm(); draw(); } });
   if (me && me.signedIn) {
@@ -581,14 +645,15 @@ function homeBar() {
 }
 
 /* ── Tips ────────────────────────────────────────────────────────── */
-const PRIORITIES = { 3: 'Routine (no immediate danger)', 2: 'Elevated (needs attention soon)', 1: 'Urgent (happening right now)' };
+const PRIORITIES = { 3: ['Routine', 'No immediate danger'], 2: ['Soon', 'Needs attention soon'], 1: ['Urgent', 'Happening right now'] };
+const TIP_MORE = ['subject', 'plate', 'location', 'when', 'caseRef'];
 const TIP_DONE = ['closed', 'unfounded'];
 
 async function tips(s, caseRef) {
   title('Tips');
   const signed = await signedIn(s, true);
   if (!s.live()) return;
-  const f = { category: '', priority: '3', subject: '', plate: '', location: '', when: '', caseRef: caseRef || '', narrative: '', anon: !signed };
+  const f = { category: '', priority: '3', subject: '', plate: '', location: '', when: '', caseRef: caseRef || '', narrative: '', anon: !signed, more: !!caseRef };
   let problem = '';
   const draw = () => {
     const cats = (cache.get('tipCats') || {}).categories || { other: 'Other' };
@@ -598,22 +663,27 @@ async function tips(s, caseRef) {
         <div class="s">${mine.filter(t => !TIP_DONE.includes(t.status)).length} open · replies from investigators</div></button>` : ''}
       <h4>New tip</h4>
       <label class="field">What is it about? <select id="category">${Object.entries(cats).map(([k, v]) => `<option value="${esc(k)}" ${k === f.category ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-      <label class="field">How urgent? <select id="priority">${Object.entries(PRIORITIES).reverse().map(([k, v]) => `<option value="${k}" ${k === f.priority ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-      <label class="field">What happened? <textarea id="narrative" rows="4" maxlength="4000" placeholder="A sentence or two at least">${esc(f.narrative)}</textarea></label>
-      <label class="field">Who? <small>(optional)</small><input id="subject" maxlength="120" value="${esc(f.subject)}"></label>
-      <label class="field">Plate <small>(optional)</small><input id="plate" maxlength="12" value="${esc(f.plate)}"></label>
-      <label class="field">Where? <small>(optional)</small><input id="location" maxlength="190" value="${esc(f.location)}"></label>
-      <label class="field">When? <small>(optional)</small><input id="when" maxlength="80" placeholder="About 10 minutes ago" value="${esc(f.when)}"></label>
-      <label class="field">Case number <small>(optional)</small><input id="caseRef" maxlength="40" placeholder="CIU-2026-0014" value="${esc(f.caseRef)}"></label>
-      <label class="pick"><input type="checkbox" id="anon" ${f.anon ? 'checked' : ''} ${signed ? '' : 'disabled'}><span>${signed ? 'File anonymously' : 'Filed anonymously (sign in to follow it here)'}</span></label>
+      <div class="field">How urgent?<div class="seg">${Object.entries(PRIORITIES).reverse().map(([k, v]) => `<button data-p="${k}" class="${k === f.priority ? 'on' + (k === '1' ? ' hot' : '') : ''}">${esc(v[0])}</button>`).join('')}</div>
+        <small class="hint">${esc(PRIORITIES[f.priority][1])}${f.priority === '1' ? '. If someone is in danger, call 911.' : ''}</small></div>
+      <label class="field">What happened? <textarea id="narrative" rows="4" maxlength="4000" placeholder="What you saw or know. A sentence or two at least.">${esc(f.narrative)}</textarea></label>
+      <details id="more" ${f.more || TIP_MORE.some(k => f[k].trim()) ? 'open' : ''}><summary><span>More details</span><small>Who, plate, where, when, case</small></summary>
+        <label class="field">Who? <input id="subject" maxlength="120" placeholder="Name or description" value="${esc(f.subject)}"></label>
+        <label class="field">Plate <input id="plate" maxlength="12" value="${esc(f.plate)}"></label>
+        <label class="field">Where? <input id="location" maxlength="190" value="${esc(f.location)}"></label>
+        <label class="field">When? <input id="when" maxlength="80" placeholder="About 10 minutes ago" value="${esc(f.when)}"></label>
+        <label class="field">Case number <input id="caseRef" maxlength="40" placeholder="CIU-2026-0014" value="${esc(f.caseRef)}"></label>
+        <button class="link" id="full">Have photos? Add them on the full page ›</button></details>
+      <label class="switch"><span>File anonymously<small>${signed ? 'Your name is not attached to it.' : 'Sign in to follow replies here.'}</small></span>
+        <input type="checkbox" id="anon" ${f.anon ? 'checked' : ''} ${signed ? '' : 'disabled'}><i></i></label>
       ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-      <button class="cta" id="send"><span>Submit tip</span><span>›</span></button>
-      <button class="cta light" id="full">Add photos on the full page</button>`);
+      <div class="foot"><button class="cta" id="send"><span>Submit tip</span><span>›</span></button></div>`);
     const mineBtn = $('#mine');
     if (mineBtn) mineBtn.onclick = () => go(myTips);
     $('#full').onclick = () => openWeb('#tips');
+    $('#more').ontoggle = () => { f.more = $('#more').open; };
+    $$('[data-p]').forEach(b => { b.onclick = () => { keep(); f.priority = b.dataset.p; draw(); }; });
     $('#send').onclick = async () => {
-      for (const k of ['category', 'priority', 'narrative', 'subject', 'plate', 'location', 'when', 'caseRef']) f[k] = $('#' + k).value;
+      keep();
       f.anon = $('#anon').checked || !signed;
       if (f.narrative.trim().length < 15) { problem = 'Tell them what happened. A sentence or two at least.'; draw(); return; }
       $('#send').disabled = true;
@@ -623,8 +693,7 @@ async function tips(s, caseRef) {
       if (!s.live()) return;
       if (!r || !r.filed) { problem = (r && r.error) || "Couldn't file the tip. Try again."; draw(); return; }
       cache.delete('tips');
-      stack.splice(stack.length - 1, 1, { draw: tipFiled, args: [r] });
-      run();
+      swap(tipFiled, r);
     };
   };
   draw();
@@ -632,7 +701,10 @@ async function tips(s, caseRef) {
   if (!cache.get('tipCats')) later.push(fetchRead('tipCats'));
   if (signed && !cache.get('tips')) later.push(fetchRead('tips'));
   if (later.length) Promise.all(later).then(() => { if (s.live()) { keep(); draw(); } });
-  function keep() { for (const k of ['category', 'priority', 'narrative', 'subject', 'plate', 'location', 'when', 'caseRef']) { const el = $('#' + k); if (el) f[k] = el.value; } }
+  function keep() {
+    for (const k of ['category', 'narrative', ...TIP_MORE]) { const el = $('#' + k); if (el) f[k] = el.value; }
+    const a = $('#anon'); if (a && signed) f.anon = a.checked;
+  }
 }
 function tipFiled(s, r) {
   show(`<div class="note"><h3>Tip ${esc(r.tip_ref)} filed</h3><p>Investigators have it. Keep this receipt code: it is the only way to check on an anonymous tip.</p></div>
@@ -971,13 +1043,28 @@ function drawLock() {
     const spec = ICONS[n.app] || ICONS.profile;
     return `<button class="lk-item" data-n="${k}"><span class="tl" style="background:linear-gradient(160deg, ${spec.bg[0]}, ${spec.bg[1]})"><svg viewBox="0 0 24 24"><path d="${spec.d}"/></svg></span>
       <span class="tx"><span class="hd"><span>${esc(n.appName || '')}</span><span>${esc(since(n.at))}</span></span><b>${esc(n.title)}</b>${n.body ? `<span class="bd">${esc(n.body)}</span>` : ''}</span>
-      <span class="lk-x" data-x="${k}" title="Clear">×</span></button>`;
+      <span class="lk-x" data-x="${k}" title="Clear" aria-label="Clear">×</span></button>`;
   }).join('') : '<div class="lk-none">No notifications</div>';
+  document.getElementById('lkClear').style.visibility = recent.length ? 'visible' : 'hidden';
   list.querySelectorAll('[data-n]').forEach(b => { b.onclick = e => {
     const n = recent[Number(b.dataset.n)];
-    if (e.target.closest('[data-x]')) { if (n) { recent = recent.filter(h => h !== n); window.overlay.noticeDismiss(n.key); drawLock(); } return; }
+    if (e.target.closest('[data-x]')) { dismissItem(b, 1); return; }
     setLock(false); if (n) window.overlay.noticeOpen(n);
   }; });
+}
+/* A notification slides off the side it was pushed to, then the gap closes. */
+function dismissItem(el, dir) {
+  const n = recent[Number(el.dataset.n)];
+  if (!n || el.classList.contains('out')) return;
+  el.classList.add('out');
+  el.style.transition = 'transform .18s ease-in, opacity .18s ease-in';
+  el.style.transform = `translateX(${dir * 110}%)`; el.style.opacity = '0';
+  setTimeout(() => {
+    el.style.height = el.offsetHeight + 'px'; void el.offsetHeight;
+    el.style.transition = 'height .16s ease, padding .16s ease, margin .16s ease';
+    el.style.height = '0'; el.style.paddingTop = el.style.paddingBottom = '0'; el.style.marginBottom = 'calc(var(--w) * -0.022)';
+  }, 170);
+  setTimeout(() => { recent = recent.filter(h => h !== n); window.overlay.noticeDismiss(n.key); if (lockOpen) drawLock(); }, 340);
 }
 // "5m ago" keeps up while it's open.
 setInterval(() => { if (lockOpen && !drag) drawLock(); }, 30000);
@@ -988,25 +1075,58 @@ function setLock(open) {
   if (open) { drawLock(); lock.classList.add('show'); lock.style.transform = 'translateY(0)'; }
   else { lock.style.transform = 'translateY(-100%)'; setTimeout(() => { if (!lockOpen) lock.classList.remove('show'); }, 240); }
 }
-document.getElementById('lkClear').onclick = () => { recent = []; window.overlay.noticeClear(); drawLock(); };
+document.getElementById('lkClear').onclick = () => {
+  const items = [...document.querySelectorAll('#lkList .lk-item')];
+  items.forEach((el, i) => setTimeout(() => { el.style.transition = 'transform .2s ease-in, opacity .2s ease-in'; el.style.transform = 'translateX(110%)'; el.style.opacity = '0'; }, Math.min(i, 8) * 35));
+  setTimeout(() => { recent = []; window.overlay.noticeClear(); if (lockOpen) drawLock(); }, items.length ? Math.min(items.length, 8) * 35 + 200 : 0);
+};
 document.getElementById('lkDone').onclick = () => setLock(false);
 document.getElementById('pull').onclick = () => setLock(true);
 document.addEventListener('wheel', e => {
-  if (!lockOpen && e.clientY <= Math.max(28, innerHeight * .16) && e.deltaY > 0) {
+  if (lockOpen) {
+    // Back up: scrolling up with the list already at its top.
+    const list = document.getElementById('lkList');
+    if (e.deltaY < 0 && (!e.target.closest('#lkList') || list.scrollTop <= 0)) { e.preventDefault(); setLock(false); }
+    return;
+  }
+  const home = !document.body.classList.contains('in-app');
+  if (e.deltaY > 0 && (home || e.clientY <= Math.max(28, innerHeight * .16))) {
     e.preventDefault();
     setLock(true);
   }
 }, { passive: false });
-document.addEventListener('pointercancel', () => { if (drag) { drag = null; setLock(lockOpen); } });
+document.addEventListener('pointercancel', () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.from === 'item') { d.el.style.transform = ''; d.el.style.opacity = ''; } else setLock(lockOpen);
+});
 // Mouse or touch: from the top edge of the phone down, or the lock screen back up.
 document.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
-  if (lockOpen) { if (!e.target.closest('button')) drag = { y0: e.clientY, from: 'open', id: e.pointerId }; return; }
+  if (lockOpen) {
+    const item = e.target.closest('.lk-item');
+    if (item && !e.target.closest('[data-x]')) drag = { x0: e.clientX, y0: e.clientY, from: 'item', el: item, id: e.pointerId };
+    else if (!e.target.closest('button')) drag = { y0: e.clientY, from: 'open', id: e.pointerId };
+    return;
+  }
   if (e.clientY > innerHeight * 0.16 || e.target.closest('input, textarea, select')) return;
   drag = { y0: e.clientY, from: 'closed', id: e.pointerId };
 });
 document.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) return;
+  if (drag.from === 'item') {
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.moving) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) { drag = null; return; }   // a scroll, not a swipe
+      document.body.setPointerCapture(e.pointerId);
+      drag.moving = true;
+      drag.el.style.transition = 'none';
+    }
+    drag.el.style.transform = `translateX(${dx}px)`;
+    drag.el.style.opacity = String(Math.max(0.25, 1 - Math.abs(dx) / drag.el.offsetWidth));
+    return;
+  }
   const dy = e.clientY - drag.y0;
   if (!drag.moving && Math.abs(dy) < 8) return;
   if (!drag.moving) {
@@ -1022,13 +1142,18 @@ document.addEventListener('pointermove', e => {
 });
 document.addEventListener('pointerup', e => {
   if (!drag || e.pointerId !== drag.id) return;
-  const dy = e.clientY - drag.y0, moved = drag.moving, from = drag.from;
+  const dx = e.clientX - (drag.x0 || 0), dy = e.clientY - drag.y0, moved = drag.moving, from = drag.from, el = drag.el;
   drag = null;
   if (!moved) return;
-  // Swallow the click that ends a pull, so the Phone button doesn't fire.
+  // Swallow the click that ends a pull or a swipe, so nothing under it fires.
   const suppress = ev => { ev.stopPropagation(); ev.preventDefault(); };
   window.addEventListener('click', suppress, { capture: true, once: true });
   setTimeout(() => window.removeEventListener('click', suppress, true), 0);
+  if (from === 'item') {
+    if (Math.abs(dx) > el.offsetWidth * 0.3) dismissItem(el, Math.sign(dx));
+    else { el.style.transition = 'transform .18s cubic-bezier(.2, .8, .3, 1), opacity .18s'; el.style.transform = ''; el.style.opacity = ''; }
+    return;
+  }
   setLock(from === 'closed' ? dy > Math.min(36, innerHeight * 0.1) : dy > -innerHeight * 0.12);
 });
 // The phone put away and opened again starts on its home screen, not the lock.
