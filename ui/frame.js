@@ -4,7 +4,7 @@
    measured in screen coordinates from where it started). */
 const WHAT = {
   mdt: "Open the game's MDT (any page) and click Find it, or fit this to the dark blue screen inside the tablet's frame.",
-  phone: "Open the game's phone on its home screen and click Find it, or fit this to the light screen inside the phone's frame.",
+  phone: "Open the game's phone on its home screen and click Find it, or fit this to the phone's light screen.",
 };
 const FOUND = 'Found it. Check the dashed boxes sit on the game\'s, then Save.';
 // Roblox itself couldn't be seen, so trying again or moving the frame won't help.
@@ -23,7 +23,8 @@ window.overlay.onFrame(f => {
   document.getElementById('guides').replaceChildren(...f.guides.map(g => {
     const d = document.createElement('div');
     d.className = 'g ' + g.kind;
-    Object.assign(d.style, { left: g.x * 100 + '%', top: g.y * 100 + '%', width: g.w * 100 + '%', height: g.h * 100 + '%' });
+    Object.assign(d.style, { left: g.x * 100 + '%', top: g.y * 100 + '%', width: g.w * 100 + '%' });
+    if (g.square) d.style.aspectRatio = '1'; else d.style.height = g.h * 100 + '%';
     return d;
   }));
 });

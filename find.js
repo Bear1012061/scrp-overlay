@@ -83,7 +83,14 @@ function findMdt(bmp, w, h) {
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(width / ASPECT) };
 }
 
+/* The game's phone, on its home screen. The classic phones have a black
+   frame, found by their edges; the newer ones (frameless, or a coloured
+   frame, and taller) are found by their app icons instead. */
 function findPhone(bmp, w, h) {
+  return findFramedPhone(bmp, w, h) || findPhoneByApps(bmp, w, h);
+}
+
+function findFramedPhone(bmp, w, h) {
   const { ASPECT } = erlc.PHONE;
   // Rows that are light across with black just outside both ends: the empty
   // parts of the home screen. Count how often each pair of ends turns up.
@@ -109,6 +116,87 @@ function findPhone(bmp, w, h) {
   const measured = bottom + 1 - top;
   if (Math.abs(measured - height) > height * 0.08) return null;   // not the phone's shape
   return { x: best.x0, y: top, width, height: measured };
+}
+
+/* Every phone lays out its apps the same way on its screen: icons a quarter
+   of the screen's width in three columns, rows a fixed share of its height.
+   Seven of the eight are coloured squares (911 is white), in rows of 2, 3
+   and 2. Find those, then the screen around them. */
+const isVivid = ([r, g, b]) => { const m = Math.max(r, g, b); return m > 120 && m - Math.min(r, g, b) > 80; };
+
+function vividBlobs(bmp, w, h) {
+  const step = w > 2400 ? 2 : 1;   // big screens: every other pixel is plenty
+  const W = Math.ceil(w / step), H = Math.ceil(h / step);
+  const seen = new Uint8Array(W * H), stack = new Int32Array(W * H), blobs = [];
+  for (let start = 0; start < W * H; start++) {
+    if (seen[start]) continue;
+    seen[start] = 1;
+    if (!isVivid(px(bmp, w, (start % W) * step, ((start / W) | 0) * step))) continue;
+    let n = 0, top = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+    stack[top++] = start;
+    while (top) {
+      const i = stack[--top], x = i % W, y = (i / W) | 0;
+      n++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
+        if (j < 0 || seen[j]) continue;
+        if (isVivid(px(bmp, w, (j % W) * step, ((j / W) | 0) * step))) { seen[j] = 1; stack[top++] = j; }
+      }
+    }
+    const bw = (x1 - x0 + 1) * step, bh = (y1 - y0 + 1) * step;
+    if (bw >= 12 && bw <= w * 0.2 && bh / bw > 0.75 && bh / bw < 1.33 && n * step * step > bw * bh * 0.35)
+      blobs.push({ x: x0 * step, y: y0 * step, w: bw, h: bh });
+  }
+  return blobs;
+}
+
+function findPhoneByApps(bmp, w, h) {
+  const { ICON, COLS, ROW0, ROW_PITCH } = erlc.PHONE;
+  const blobs = vividBlobs(bmp, w, h);
+  const near = (x, y, s) => blobs.find(b => Math.abs(b.x - x) <= s * 0.15 && Math.abs(b.y - y) <= s * 0.15 && Math.abs(b.w - s) <= s * 0.25);
+  let best = null;
+  for (const a of blobs) {
+    const s = a.w, colStep = s * (COLS[2] - COLS[0]) / ICON;   // first to third column
+    const c = near(a.x + colStep, a.y, s);
+    if (!c) continue;
+    // The next row down: its first icon fixes the row pitch.
+    const row1 = blobs.find(b => b !== a && Math.abs(b.x - a.x) <= s * 0.15 && b.y - a.y > s * 1.05 && b.y - a.y < s * 1.7 && Math.abs(b.w - s) <= s * 0.25);
+    if (!row1) continue;
+    const pitch = row1.y - a.y, mid = a.x + colStep / 2;
+    const others = [near(mid, a.y + pitch, s), near(a.x + colStep, a.y + pitch, s), near(a.x, a.y + 2 * pitch, s), near(mid, a.y + 2 * pitch, s)];
+    const score = 3 + others.filter(Boolean).length;
+    if (score >= 6 && (!best || score > best.score)) best = { a, c, pitch, score };
+  }
+  if (!best) return null;
+  const { a, c, pitch } = best;
+  let width = (c.x + c.w - a.x) / (COLS[2] + ICON - COLS[0]);
+  let x = a.x - COLS[0] * width;
+  let height = pitch / ROW_PITCH, y = a.y - ROW0 * height;
+  // Then measure the screen's edges where nothing is drawn, along lines that
+  // reach them clear of text and icons. A line that runs on past where the
+  // edge can be (into a white wall behind a frameless phone) doesn't count.
+  const light = p => isLight(p) && Math.min(...p) > 200;
+  const edge = (lines, from, dir, to, vertical) => {
+    const limit = Math.round(Math.abs(to - from));
+    const ends = lines.map(Math.round).filter(l => l >= 0 && l < (vertical ? w : h))
+      .filter(l => light(vertical ? px(bmp, w, l, from) : px(bmp, w, from, l)))
+      .map(l => vertical ? walk(bmp, w, h, l, from, 0, dir, light, limit).y : walk(bmp, w, h, from, l, dir, 0, light, limit).x)
+      .filter(e => Math.abs(e - from) < limit);
+    return ends.length ? (dir < 0 ? Math.min(...ends) : Math.max(...ends)) : null;
+  };
+  const across = Array.from({ length: 21 }, (_, i) => x + width * (0.025 + i * 0.0475));
+  const down = [0.5, 1.5, 2.5].map(r => a.y - (COLS[0] / 2) * width + r * pitch).concat([a.y + 2 * pitch + a.h * 1.3]);
+  const top = edge(across, Math.round(a.y - 0.01 * height), -1, y - 0.02 * height, true);
+  const bottom = edge(across, Math.round(a.y + 2 * pitch + a.h * 1.15), 1, y + 1.025 * height, true);
+  const left = edge(down, Math.round(a.x - 0.02 * width), -1, x - 0.03 * width, false);
+  const right = edge(down, Math.round(c.x + c.w + 0.02 * width), 1, x + 1.03 * width, false);
+  if (left !== null && right !== null) { x = left; width = right + 1 - left; }
+  if (top !== null && bottom !== null) { y = top; height = bottom + 1 - top; }
+  else if (top !== null) y = top;
+  else if (bottom !== null) y = bottom + 1 - height;
+  const aspect = width / height;
+  if (aspect < 0.44 || aspect > 0.64) return null;
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
 }
 
 const hex = ([r, g, b]) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');

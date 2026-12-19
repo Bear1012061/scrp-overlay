@@ -38,9 +38,12 @@ const LANDMARKS = {
   mdtOpen: { device: 'mdt', rects: [
     { x: 0.897, y: 0.004, w: 0.099, h: 0.053 }, // Wi-Fi, LTE and close in the panel cutout
   ] },
+  // The status bar (signal on the left, battery and sound on the right) is
+  // the same on every phone style and every app page. Its middle is left
+  // out: the newer phones put their camera there.
   phoneOpen: { device: 'phone', rects: [
-    { x: 0.38, y: 1.01, w: 0.24, h: 0.1 }, // home button
-    { x: 0.32, y: -0.092, w: 0.36, h: 0.056 }, // earpiece above the screen
+    { x: 0.04, y: 0.008, w: 0.27, h: 0.055 },
+    { x: 0.69, y: 0.008, w: 0.27, h: 0.055 },
   ] },
   phoneHome: { device: 'phone', rects: [{ x: 0.06, y: 0.19, w: 0.88, h: 0.34 }] },  // first two rows of apps
 };

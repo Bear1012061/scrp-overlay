@@ -46,7 +46,7 @@
 
 
 
-  <p class="note" id="followNote" data-text="Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.">Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone. While this is on, the MDT and phone panels don't show up in screenshots, recordings or streams. That's how the app still sees the game underneath them.</p>
+  <p class="note" id="followNote" data-text="Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone.">Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone.</p>
   <details class="setting-details"><summary>Brightness &amp; HDR</summary>
   <label class="row" id="autoRow"><input type="checkbox" id="autoPhoneHdr"> Match the game's phone brightness automatically</label>
   <label class="row"><span>Phone brightness</span><input type="range" id="hdrBoost" min="1" max="4" step="0.05" style="flex:1"><b id="hdrBoostValue" style="width:44px;text-align:right"></b></label>
@@ -69,6 +69,9 @@
 <label class="row"><input type="checkbox" id="follow"> Let the overlay see the Roblox window</label>
 <p class="note">This is how SCRP knows when the game's MDT or phone is open. It only looks at the Roblox window, never your desktop or other apps, and stops while another app is in front.</p>
 <p class="note" id="privacyState"></p></section>
+<section><h2>Screenshots</h2>
+<label class="row"><input type="checkbox" id="screenshots"> Show SCRP in screenshots, recordings and streams</label>
+<p class="note">When this is off, the Snipping Tool, OBS and the like show the game without SCRP's windows.</p></section>
 <section><h2>Microphone</h2>
 <label class="row"><input type="checkbox" id="radioMic"> Let the radio use my microphone</label>
 <label class="row"><input type="checkbox" id="phoneMic"> Let the phone use my microphone for voice calls</label>

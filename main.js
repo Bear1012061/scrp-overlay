@@ -38,10 +38,9 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const TITLES = { mdt: 'MDT', phone: 'Phone', radio: 'Radio', tablet: 'Tablet' };
-/* Putting SCRP inside the game's MDT and phone needs our windows left out of
-   screen captures (setContentProtection), so the app can see the game under
-   them. Windows and macOS can; Linux can't, so there the panels open as
-   their own windows. */
+/* Putting SCRP inside the game's MDT and phone needs the game's window seen
+   on its own (game.exe captures just the Roblox window). Windows can; elsewhere
+   the panels open as their own windows. */
 const testEnv = key => app.isPackaged ? undefined : process.env[key];
 const CAN_FOLLOW = process.platform === 'win32' || testEnv('SCRP_OVERLAY_TEST_FOLLOW') === '1';   // the env is for tests
 const ICON = path.join(__dirname, 'assets', 'icon.png');
@@ -147,7 +146,7 @@ function makeDevice(name) {
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(win);
-  win.setContentProtection(settings.follow);
+  protect(win, settings.follow);
   win.loadFile(UI(name + '.html'));
   win.webContents.on('did-finish-load', () => place(name));
 
@@ -277,7 +276,7 @@ function makeTab(name) {   // 'mdt' | 'lookup' | 'cad' | 'phone'
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(win);
-  win.setContentProtection(true);   // never in the screenshots that decide whether it shows
+  protect(win);
   win.webContents.once('did-finish-load', () => { win.tabReady = true; updateTabs(); });
   win.loadFile(UI('tab.html'), { query: { device: name } });
   return (tabs[name] = win);
@@ -499,7 +498,7 @@ function lineUp(name) {
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(frameWin);
-  frameWin.setContentProtection(true);
+  protect(frameWin);
   frameWin.loadFile(UI('frame.html'));
   frameWin.webContents.on('did-finish-load', async () => {
     const guides = name === 'mdt'
@@ -512,10 +511,10 @@ function lineUp(name) {
       : [
           { x: 0, y: 0, w: 1, h: erlc.PHONE.STATUS_H, kind: 'line' },
           { x: 0, y: 0, w: 1, h: erlc.PHONE.TOP_ROW_END, kind: 'line' },
-          // The game's apps; their height is the icon's width on this screen shape.
+          // The game's apps: square, whatever the phone's shape.
           ...Array.from({ length: erlc.PHONE.FREE_SLOT }, (_, i) => ({
             x: erlc.PHONE.COLS[i % 3], y: erlc.PHONE.ROW0 + Math.floor(i / 3) * erlc.PHONE.ROW_PITCH,
-            w: erlc.PHONE.ICON, h: erlc.PHONE.ICON * erlc.PHONE.ASPECT, kind: 'slot',
+            w: erlc.PHONE.ICON, square: true, kind: 'slot',
           })),
         ];
     const { found, problem } = await findOnScreen(name);
@@ -586,9 +585,11 @@ let frameStart = null;
 function frameMove(mode, dx, dy) {
   if (!alive(frameWin) || !lining) return;
   const b = frameStart || frameWin.getBounds();
-  const aspect = lining === 'mdt' ? erlc.MDT.ASPECT : erlc.PHONE.ASPECT;
   if (mode === 'move') frameWin.setBounds({ ...b, x: Math.round(b.x + dx), y: Math.round(b.y + dy) });
-  else {   // resize from the bottom-right corner, keeping the game's shape
+  else if (lining === 'phone' && frameStart) {   // phones come in several shapes: drag the corner freely
+    frameWin.setBounds({ x: b.x, y: b.y, width: Math.max(120, Math.round(b.width + dx)), height: Math.max(200, Math.round(b.height + dy)) });
+  } else {   // resize from the bottom-right corner, keeping the MDT's shape (or, from the keyboard, the phone's)
+    const aspect = lining === 'mdt' ? erlc.MDT.ASPECT : b.width / b.height;
     const width = Math.max(120, Math.round(b.width + dx));
     frameWin.setBounds({ x: b.x, y: b.y, width, height: Math.round(width / aspect) });
   }
@@ -861,7 +862,7 @@ function toast() {
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(toastWin);
-  toastWin.setContentProtection(true);   // never in a screenshot, so never in following the game
+  protect(toastWin);
   toastWin.loadFile(UI('toast.html'));
   return toastWin;
 }
@@ -1034,6 +1035,18 @@ function openSettings(page) {
   settingsWin.once('ready-to-show', () => settingsWin.show());
 }
 
+/* Our windows stay out of screenshots, recordings and streams unless
+   Settings says to show them. The app's own capture never sees them. */
+const protectedWindows = new Map();   // window → hidden from captures unless Settings shows them
+function protect(win, hidden = true) {
+  if (!protectedWindows.has(win)) win.once('closed', () => protectedWindows.delete(win));
+  protectedWindows.set(win, hidden);
+  win.setContentProtection(hidden && !settings.screenshots);
+}
+function reprotect() {
+  for (const [win, hidden] of protectedWindows) if (alive(win)) win.setContentProtection(hidden && !settings.screenshots);
+}
+
 function apply(next) {
   const before = settings;
   settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar });
@@ -1063,6 +1076,7 @@ function apply(next) {
   if (JSON.stringify(before.radioPreferences)!==JSON.stringify(settings.radioPreferences) && radioPage())
     syncRadio().catch(()=>{});
   if (before.radioSize !== settings.radioSize) resizeRadio();
+  if (before.screenshots !== settings.screenshots) reprotect();
   if (before.phoneUrl !== settings.phoneUrl && devices.phone) { devices.phone.app = null; phoneApp(null); }
   if (before.radioUrl !== settings.radioUrl && alive(radioWin)) radioWin.loadURL(settings.radioUrl);
   if (before.autoPhoneHdr !== settings.autoPhoneHdr || before.hdrBoost !== settings.hdrBoost) { if (isOpen('phone')) place('phone'); updateTabs(); }
@@ -1077,8 +1091,8 @@ function apply(next) {
       for (const name of config.LANDMARK_NAMES) delete diff[name];
       for (const name of config.DEVICES) if (isOpen(name) && devices[name].inGame) hideDevice(name);
     }
-    for (const n of config.DEVICES) if (devices[n] && alive(devices[n].win)) devices[n].win.setContentProtection(settings.follow);
-    if (alive(tabletWin)) tabletWin.setContentProtection(settings.follow);
+    for (const n of config.DEVICES) if (devices[n] && alive(devices[n].win)) protect(devices[n].win, settings.follow);
+    if (alive(tabletWin)) protect(tabletWin, settings.follow);
     for (const n of config.LANDMARK_NAMES) latches[n] = newLatch(n);
     updateTabs();
   }
@@ -1426,7 +1440,7 @@ function noticeWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(noticeWin);
-  noticeWin.setContentProtection(true);   // never in the screenshots that follow the game
+  protect(noticeWin);
   noticeWin.loadFile(UI('notice.html'));
   return noticeWin;
 }
@@ -1571,7 +1585,7 @@ function makeTablet() {
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(tabletWin);
-  tabletWin.setContentProtection(settings.follow);   // the game's tools stay readable underneath
+  protect(tabletWin, settings.follow);
   tabletWin.loadFile(UI('tablet.html'));
   // CivOps's own pages, for what the tablet doesn't draw itself.
   tabletView = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true } });
@@ -1660,7 +1674,7 @@ function updateTool() {
       webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
     });
     onTop(toolWin);
-    toolWin.setContentProtection(true);
+    protect(toolWin);
     toolWin.loadFile(UI('tool.html'));
     toolWin.webContents.on('did-finish-load', updateTool);
   }
@@ -1879,7 +1893,7 @@ function openWelcome(mode) {
   });
   if (mode === 'first') {
     onTop(welcomeWin);                      // stays over the game while you set it up
-    welcomeWin.setContentProtection(true);  // and out of the screenshots that find the game's MDT and phone
+    protect(welcomeWin);
   }
   welcomeWin.on('closed', () => { clearTimeout(setupTimer); welcomeWin = null; setupBounds = null; });
   let notes = [];
