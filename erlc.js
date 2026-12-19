@@ -37,8 +37,8 @@ const PHONE = {
 
 /* A lined-up phone's own rows (they differ a little between the phone
    styles) and home control, or the classic phone's. */
-const gridOf = g => g ? { row0: g.row0, pitch: g.pitch, home: g.home, barY: g.barY, corner: g.corner || 0 }
-  : { row0: PHONE.ROW0, pitch: PHONE.ROW_PITCH, home: 'button', corner: 0 };
+const gridOf = g => g ? { row0: g.row0, pitch: g.pitch, home: g.home, barY: g.barY, corner: g.corner || 0, cornerTop: g.cornerTop || 0 }
+  : { row0: PHONE.ROW0, pitch: PHONE.ROW_PITCH, home: 'button', corner: 0, cornerTop: 0 };
 
 /* What auto-follow looks at, per landmark: parts of the game's UI that look
    the same whatever page is showing. Our own windows never sit on these. */
@@ -99,23 +99,27 @@ function mdtLayout(screen, inGame) {
 }
 
 /**
- * The phone panel and its pieces. inGame: keep the game's status bar
- * showing. grid: the lined-up phone's measured layout (null: the classic
- * phone's). foot is the strip at the bottom kept for the home bar; corner
- * the radius of the screen's round bottom corners.
+ * The phone panel and its pieces. inGame: in the game's phone, where ours
+ * leaves the game's status bar showing, unless full: then ours covers the
+ * whole screen and shows a copy of that bar (find.statusStrip), so there's
+ * no seam between the game's white and ours. grid: the lined-up phone's
+ * measured layout (null: the classic phone's). foot is the strip at the
+ * bottom kept for the home bar; corner and cornerTop the radii of the
+ * screen's round corners.
  */
-function phoneLayout(screen, inGame, grid = null) {
+function phoneLayout(screen, inGame, grid = null, full = false) {
   const g = gridOf(grid);
   const statusH = Math.round(PHONE.STATUS_H * screen.height);
-  const panel = inGame ? { x: screen.x, y: screen.y + statusH, width: screen.width, height: screen.height - statusH } : { ...screen };
+  const panel = inGame && !full ? { x: screen.x, y: screen.y + statusH, width: screen.width, height: screen.height - statusH } : { ...screen };
   const barTop = g.home === 'bar' ? g.barY - PHONE.HOME_BAR.above : 1;
   return {
     panel,
-    top: inGame ? 0 : statusH,          // room the page leaves for a status bar of its own
+    top: inGame && !full ? 0 : statusH,   // room the page leaves for a status bar of its own
     statusH,
     grid: g,
     foot: Math.round((1 - barTop) * screen.height),
     corner: Math.round(g.corner * screen.width),
+    cornerTop: Math.round(g.cornerTop * screen.width),
     tab: slotRect(screen, PHONE.FREE_SLOT, grid),
     homeButton: g.home === 'bar'
       ? at(screen, { x: PHONE.HOME_BAR.x, y: barTop, w: PHONE.HOME_BAR.w, h: 1 - barTop })

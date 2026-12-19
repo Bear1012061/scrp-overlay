@@ -138,7 +138,8 @@ function withDefaults(saved) {
   if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}(-(beta|rc)\.\d{1,3})?$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
   const pg = s.phoneGrid, num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
   if (pg && num(pg.row0, 0.14, 0.26) && num(pg.pitch, 0.13, 0.22) && (pg.home === 'button' || (pg.home === 'bar' && num(pg.barY, 0.94, 1))))
-    out.phoneGrid = { row0: pg.row0, pitch: pg.pitch, home: pg.home, ...(pg.home === 'bar' ? { barY: pg.barY } : {}), corner: num(pg.corner, 0, 0.2) ? pg.corner : 0 };
+    out.phoneGrid = { row0: pg.row0, pitch: pg.pitch, home: pg.home, ...(pg.home === 'bar' ? { barY: pg.barY } : {}),
+      corner: num(pg.corner, 0, 0.2) ? pg.corner : 0, cornerTop: num(pg.cornerTop, 0, 0.2) ? pg.cornerTop : 0 };
   const hb = s.hotbar;
   if (hb && typeof hb === 'object' && [hb.x, hb.y, hb.d].every(v => typeof v === 'number' && Number.isFinite(v)) && hb.d >= 16 && hb.d <= 400) {
     out.hotbar = { x: Math.round(hb.x), y: Math.round(hb.y), d: Math.round(hb.d) };

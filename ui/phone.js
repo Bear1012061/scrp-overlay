@@ -897,6 +897,9 @@ window.overlay.onLayout(l => {
   root.setProperty('--top', l.top + 'px');
   root.setProperty('--bar', l.appBar + 'px');
   root.setProperty('--foot', (l.foot || 0) + 'px');
+  const status = document.getElementById('status');
+  if (l.status) { if (status.src !== l.status) status.src = l.status; status.style.display = 'block'; }
+  else status.style.display = 'none';
   const homeBar = document.getElementById('homeBar');
   homeBar.style.display = l.foot ? 'block' : 'none';
   if (l.foot) {

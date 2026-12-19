@@ -175,7 +175,11 @@ function findPhoneByApps(bmp, w, h) {
   // Then measure the screen's edges where nothing is drawn, along lines that
   // reach them clear of text and icons. A line that runs on past where the
   // edge can be (into a white wall behind a frameless phone) doesn't count.
-  const light = p => isLight(p) && Math.min(...p) > 200;
+  // (A light frame, like the white pill phone's, is a little darker than its
+  // screen, so the screen's own white sets how light counts.)
+  const white = Math.max(...[[a.x - 0.02 * width, a.y + a.h / 2], [a.x + a.w + 0.015 * width, a.y + a.h / 2], [a.x - 0.02 * width, a.y + pitch + a.h / 2]]
+    .map(([px0, py0]) => Math.round(px0) >= 0 && Math.round(py0) < h ? Math.min(...px(bmp, w, Math.round(px0), Math.round(py0))) : 0));
+  const light = p => isLight(p) && Math.min(...p) > Math.max(200, white - 15);
   const edge = (lines, from, dir, to, vertical) => {
     const limit = Math.round(Math.abs(to - from));
     const ends = lines.map(Math.round).filter(l => l >= 0 && l < (vertical ? w : h))
@@ -221,13 +225,17 @@ function phoneGrid(bmp, w, h, s) {
   // A round corner leaves the frame showing along the diagonal into it,
   // r(1 - 1/√2) of it for a radius r (past whatever is behind the phone,
   // where the frame curves away from the corner too).
-  const bx = Math.round(s.x), by = Math.round(s.y + s.height) - 1, max = s.width * 0.08;
-  const lightAt = t => by - t >= 0 && bx + t < w && Math.min(...px(bmp, w, bx + t, by - t)) > 200;
-  let t = 0;
-  while (t < max && lightAt(t)) t++;
-  const frameFrom = t;
-  while (t < max && !lightAt(t)) t++;
-  const corner = t < max && t > frameFrom ? Math.min(0.2, t / (1 - Math.SQRT1_2) / s.width) : 0;
+  const radius = (bx, by, dy) => {
+    const max = s.width * 0.08;
+    const lightAt = t => by + dy * t >= 0 && by + dy * t < h && bx + t < w && Math.min(...px(bmp, w, bx + t, by + dy * t)) > 200;
+    let t = 0;
+    while (t < max && lightAt(t)) t++;
+    const frameFrom = t;
+    while (t < max && !lightAt(t)) t++;
+    return t < max && t > frameFrom ? Math.min(0.2, t / (1 - Math.SQRT1_2) / s.width) : 0;
+  };
+  const corner = radius(Math.round(s.x), Math.round(s.y + s.height) - 1, -1);
+  const cornerTop = radius(Math.round(s.x), Math.round(s.y), 1);
   const at = (fx, y) => px(bmp, w, Math.round(s.x + fx * s.width), y);
   const grey = p => Math.max(...p) < 170 && Math.min(...p) > 60 && Math.max(...p) - Math.min(...p) < 30;
   const white = p => Math.min(...p) > 200;
@@ -235,10 +243,46 @@ function phoneGrid(bmp, w, h, s) {
     if ([0.35, 0.5, 0.65].every(f => grey(at(f, y))) && white(at(0.15, y)) && white(at(0.85, y))) {
       let end = y;
       while (end + 1 < h && grey(at(0.5, end + 1))) end++;
-      return { row0, pitch, home: 'bar', barY: ((y + end) / 2 - s.y) / s.height, corner };
+      return { row0, pitch, home: 'bar', barY: ((y + end) / 2 - s.y) / s.height, corner, cornerTop };
     }
   }
-  return { row0, pitch, home: 'button', corner };
+  return { row0, pitch, home: 'button', corner, cornerTop };
+}
+
+/**
+ * The game's status bar (signal, battery, sound and the camera, whatever
+ * the phone style), cut from a capture of its home screen, so SCRP's phone
+ * can cover the whole screen and show it in the same place. Captures come
+ * scaled to the screen's SDR white (game.exe), and the bar's white is lifted
+ * to exactly 255 to match SCRP's own. Its edges, where a frame could show
+ * if the line-up is a pixel or two out, are left white, as are its round
+ * top corners (radius, a fraction of the width). s is the screen in the
+ * bitmap's pixels; BGRA rows come back, or null.
+ */
+function statusStrip(bmp, w, h, s, radius = 0) {
+  const { STATUS_H } = erlc.PHONE;
+  const x0 = Math.round(s.x), y0 = Math.round(s.y);
+  const sw = Math.round(s.width), sh = Math.round(STATUS_H * s.height);
+  if (sw < 40 || sh < 6 || x0 < 0 || y0 < 0 || x0 + sw > w || y0 + sh > h) return null;
+  // The bar's white: the brightest common level along it.
+  const levels = [];
+  for (let y = 0; y < sh; y += 2) for (let x = 0; x < sw; x += 3) levels.push(Math.max(...px(bmp, w, x0 + x, y0 + y)));
+  levels.sort((a, b) => a - b);
+  const white = levels[Math.floor(levels.length * 0.75)];
+  if (white < 150) return null;   // not the phone's light screen
+  const k = 255 / white, edgeX = Math.ceil(sw * 0.03), edgeY = Math.ceil(s.height * 0.008), r = radius * sw;
+  const outside = (x, y) => { const cx = x < r ? r : x > sw - 1 - r ? sw - 1 - r : x, cy = y < r ? r : y; return Math.hypot(x - cx, y - cy) > r - 2; };
+  const data = Buffer.alloc(sw * sh * 4, 255);
+  for (let y = edgeY; y < sh; y++) {
+    for (let x = edgeX; x < sw - edgeX; x++) {
+      if (r > 2 && outside(x, y)) continue;
+      const p = px(bmp, w, x0 + x, y0 + y), i = (y * sw + x) * 4;
+      data[i] = Math.min(255, Math.round(p[2] * k));
+      data[i + 1] = Math.min(255, Math.round(p[1] * k));
+      data[i + 2] = Math.min(255, Math.round(p[0] * k));
+    }
+  }
+  return { width: sw, height: sh, data };
 }
 
 const hex = ([r, g, b]) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
@@ -395,4 +439,4 @@ function scanTools(bmp, w, h, top, center, scale) {
   return best;
 }
 
-module.exports = { findMdt, findPhone, phoneGrid, findHotbar, look, validLook, DEFAULT_LOOK, GAME };
+module.exports = { findMdt, findPhone, phoneGrid, statusStrip, findHotbar, look, validLook, DEFAULT_LOOK, GAME };

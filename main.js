@@ -210,16 +210,18 @@ function place(name) {
     d.view.setVisible(d.mode === 'site');
     d.view.webContents.setZoomFactor(Math.max(0.6, Math.min(1, l.panel.width / 1280)));
   } else {
-    const l = erlc.phoneLayout(s, ig, settings.phoneGrid);
+    const full = ig && !!phoneStatus();
+    const l = erlc.phoneLayout(s, ig, settings.phoneGrid, full);
     d.win.setBounds(l.panel);
-    // Round bottom corners, like the newer phones' screens, so the frame shows.
-    if (process.platform !== 'darwin') d.win.setShape(ig ? roundBottom(l.panel.width, l.panel.height, l.corner) : []);
+    // Round corners, like the newer phones' screens, so the frame shows.
+    if (process.platform !== 'darwin') d.win.setShape(ig ? roundCorners(l.panel.width, l.panel.height, full ? l.cornerTop : 0, l.corner) : []);
     const appBar = Math.round(PHONE_APP_BAR * s.height);
     viewTop = l.top + appBar;
     page = {
       inGame: ig, top: l.top, appBar, originY: l.panel.y - s.y, screenW: s.width, screenH: s.height,
       grid: { cols: erlc.PHONE.COLS, row0: l.grid.row0, pitch: l.grid.pitch, icon: erlc.PHONE.ICON, topRowEnd: erlc.PHONE.TOP_ROW_END },
       foot: ig ? l.foot : 0, barY: l.grid.barY,
+      status: full ? phoneStatus() : null,   // the game's status bar, copied at line-up
       apps: config.PHONE_APPS.map(a => ({ id: a.id, name: a.name })),
     };
     d.view.setBounds({ x: 0, y: viewTop, width: l.panel.width, height: l.panel.height - viewTop - page.foot });
@@ -231,16 +233,45 @@ function place(name) {
   d.win.webContents.send('layout', page);
 }
 
-/* A window shape with its bottom corners rounded off, in 2px bands. */
-function roundBottom(width, height, r) {
-  if (r < 3 || r * 2 > Math.min(width, height)) return [];
-  const rects = [{ x: 0, y: 0, width, height: height - r }];
-  for (let y = height - r; y < height; y += 2) {
-    const dy = Math.min(y + 2, height) - (height - r);   // below the corners' centres
+/* A window shape with its corners rounded off (radius top and bottom), in 2px bands. */
+function roundCorners(width, height, top, bottom) {
+  const fits = r => r >= 3 && r * 2 <= Math.min(width, height);
+  const rt = fits(top) ? top : 0, rb = fits(bottom) ? bottom : 0;
+  if (!rt && !rb) return [];
+  const band = (y, h, dy, r) => {
     const inset = Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy)));
-    rects.push({ x: inset, y, width: width - 2 * inset, height: Math.min(2, height - y) });
+    return { x: inset, y, width: width - 2 * inset, height: h };
+  };
+  const rects = [];
+  for (let y = 0; y < rt; y += 2) rects.push(band(y, Math.min(2, rt - y), rt - y, rt));   // above the top corners' centres
+  rects.push({ x: 0, y: rt, width, height: height - rt - rb });
+  for (let y = height - rb; y < height; y += 2) {
+    const h = Math.min(2, height - y);
+    rects.push(band(y, h, y + h - (height - rb), rb));   // below the bottom corners' centres
   }
   return rects;
+}
+
+/* The game's status bar, cut from the line-up capture (find.statusStrip)
+   and kept as phone-status.png, so SCRP's phone can cover the whole screen.
+   A data: URL for the page, or null when there isn't one. */
+let statusCache;
+function phoneStatus() {
+  if (!settings.phoneGrid) return null;
+  if (statusCache === undefined) {
+    const img = nativeImage.createFromPath(file('phone-status.png'));
+    statusCache = img.isEmpty() ? null : img.toDataURL();
+  }
+  return statusCache;
+}
+function savePhoneStatus(strip) {
+  statusCache = null;
+  try {
+    if (!strip) { fs.rmSync(file('phone-status.png'), { force: true }); return; }
+    const img = nativeImage.createFromBitmap(strip.data, { width: strip.width, height: strip.height });
+    fs.writeFileSync(file('phone-status.png'), img.toPNG());
+    statusCache = img.toDataURL();
+  } catch (e) { statusCache = null; }
 }
 
 /* mode, for the MDT: 'site' (the department's MDT), 'lookup' or 'cad'. */
@@ -307,7 +338,7 @@ function updateTabs() {
     if (!alive(t)) t = makeTab(name);
     if (!t.tabReady) continue;
     const s = screenOf(dev);
-    const r = name === 'phone' ? erlc.phoneLayout(s, true, settings.phoneGrid).tab : erlc.mdtLayout(s, true)[RAIL[name]];
+    const r = name === 'phone' ? erlc.phoneLayout(s, true, settings.phoneGrid, !!phoneStatus()).tab : erlc.mdtLayout(s, true)[RAIL[name]];
     // The phone icon gets room below for its shadow.
     t.setBounds(name === 'phone' ? { ...r, height: r.height + Math.round(r.height * 0.08) } : r);
     const on = isOpen(dev) && (dev !== 'mdt' || mdtMode() === (name === 'mdt' ? 'site' : name));
@@ -491,7 +522,7 @@ function onClick(p) {
     if ((erlc.inside(pt, l.rail) && !ours) || erlc.inside(pt, l.gameClose)) hideDevice('mdt');
   }
   if (inGame('phone') && !lining) {
-    const s = screenOf('phone'), l = erlc.phoneLayout(s, true, settings.phoneGrid);
+    const s = screenOf('phone'), l = erlc.phoneLayout(s, true, settings.phoneGrid, !!phoneStatus());
     if (erlc.inside(pt, l.homeButton)) { if (isOpen('phone')) hideDevice('phone'); return; }
     const bezel = { x: s.x - s.width * .06, y: s.y - s.height * .14, width: s.width * 1.12, height: s.height * 1.28 };
     if (erlc.inside(pt, bezel) && (!isOpen('phone') || !erlc.inside(pt, l.panel))) {
@@ -638,7 +669,9 @@ async function finishLineUp(keep) {
       }
       if (name === 'phone') {
         // This phone's own rows and home control (the styles differ a little).
-        settings.phoneGrid = find.phoneGrid(full.bitmap, full.width, full.height, toShot(full, s));
+        const inShot = toShot(full, s);
+        settings.phoneGrid = find.phoneGrid(full.bitmap, full.width, full.height, inShot);
+        savePhoneStatus(settings.phoneGrid && find.statusStrip(full.bitmap, full.width, full.height, inShot, settings.phoneGrid.cornerTop));
         learnHotbar(full, display, s);
       }
       save();
@@ -1170,7 +1203,7 @@ ipcMain.handle('forget', (e, name) => {
     delete settings.screens[name];
     delete settings.looks[name];
     for (const lm of LANDMARKS_OF[name]) { delete settings.learned[lm]; delete diff[lm]; latches[lm] = newLatch(); }
-    if (name === 'phone') { settings.hotbar = null; settings.phoneGrid = null; delete settings.learned.hotbar; delete diff.hotbar; latches.hotbar = newLatch('hotbar'); }
+    if (name === 'phone') { settings.hotbar = null; settings.phoneGrid = null; savePhoneStatus(null); delete settings.learned.hotbar; delete diff.hotbar; latches.hotbar = newLatch('hotbar'); }
     save();
     configureWatcher();
     updateTabs();

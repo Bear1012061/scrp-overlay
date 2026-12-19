@@ -167,11 +167,40 @@ test('a newer phone uses its own measured rows and its home bar', () => {
 test('a saved phone measurement is kept only when it makes sense', () => {
   const kept = g => config.withDefaults({ phoneGrid: g }).phoneGrid;
   assert.deepStrictEqual(kept({ row0: 0.19, pitch: 0.173, home: 'bar', barY: 0.987, corner: 0.15 }),
-    { row0: 0.19, pitch: 0.173, home: 'bar', barY: 0.987, corner: 0.15 });
-  assert.deepStrictEqual(kept({ row0: 0.2, pitch: 0.175, home: 'button', barY: 0.5 }), { row0: 0.2, pitch: 0.175, home: 'button', corner: 0 });
+    { row0: 0.19, pitch: 0.173, home: 'bar', barY: 0.987, corner: 0.15, cornerTop: 0 });
+  assert.deepStrictEqual(kept({ row0: 0.2, pitch: 0.175, home: 'button', barY: 0.5 }), { row0: 0.2, pitch: 0.175, home: 'button', corner: 0, cornerTop: 0 });
   assert.strictEqual(kept({ row0: 0.5, pitch: 0.17, home: 'button' }), null);
   assert.strictEqual(kept({ row0: 0.19, pitch: 0.17, home: 'bar' }), null, 'a bar needs its height');
   assert.strictEqual(kept('x'), null);
+});
+
+test('with a copy of its status bar, ours covers the whole phone screen', () => {
+  const screen = { x: 819, y: 227, width: 363, height: 757 };
+  const grid = { row0: 0.1902, pitch: 0.1731, home: 'bar', barY: 0.9875, corner: 0.15, cornerTop: 0.15 };
+  const part = erlc.phoneLayout(screen, true, grid), full = erlc.phoneLayout(screen, true, grid, true);
+  assert.ok(part.panel.y > screen.y && part.top === 0, 'without one, the game\'s bar shows');
+  assert.deepStrictEqual(full.panel, screen);
+  assert.strictEqual(full.top, full.statusH, 'room for the copy');
+  assert.deepStrictEqual(full.tab, part.tab, 'the app slot doesn\'t move');
+  near(full.cornerTop, 54, 'round top corners');
+});
+
+test('the status bar copy is the game\'s, with its white made exactly white', () => {
+  const find = require('../find');
+  const W = 200, H = 400, bmp = Buffer.alloc(W * H * 4);
+  for (let i = 0; i < W * H; i++) bmp.set([240, 240, 240, 255], i * 4);   // a screen a little dimmer than white
+  const ink = (x, y) => bmp.set([90, 72, 60, 255], (y * W + x) * 4);       // navy, BGRA
+  for (let y = 10; y < 16; y++) for (let x = 30; x < 40; x++) ink(x, y);
+  ink(1, 12);                                                              // a frame pixel at the very edge
+  const s = { x: 0, y: 0, width: W, height: H };
+  const strip = find.statusStrip(bmp, W, H, s);
+  assert.strictEqual(strip.width, W);
+  assert.strictEqual(strip.height, Math.round(erlc.PHONE.STATUS_H * H));
+  const at = (x, y) => [...strip.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)];
+  assert.deepStrictEqual(at(100, 20), [255, 255, 255, 255], 'white is white');
+  assert.deepStrictEqual(at(35, 12), [96, 77, 64, 255], 'the icon, lifted the same');
+  assert.deepStrictEqual(at(1, 12), [255, 255, 255, 255], 'edges left white');
+  assert.strictEqual(find.statusStrip(Buffer.alloc(W * H * 4), W, H, s), null, 'not a light screen');
 });
 
 test('first guesses keep the game\'s shapes and fit the display', () => {
