@@ -414,8 +414,27 @@ test('finds the game\'s phone on its home screen', () => {
 test('saved colours are checked', () => {
   const find = require('../find');
   assert.strictEqual(find.validLook('mdt', { ...find.DEFAULT_LOOK.mdt, rail: 'red; x' }), null);
-  const s = config.withDefaults({ looks: { mdt: find.DEFAULT_LOOK.mdt, phone: { screen: 'url(x)' } } });
-  assert.deepStrictEqual(s.looks, { mdt: find.DEFAULT_LOOK.mdt });
+  const s = config.withDefaults({ looks: { mdt: { sdr: find.DEFAULT_LOOK.mdt, hdr: { rail: '#000' } }, phone: { sdr: { screen: 'url(x)' } } } });
+  assert.deepStrictEqual(s.looks, { mdt: { sdr: find.DEFAULT_LOOK.mdt } });
+  assert.deepStrictEqual(config.withDefaults({ looks: { mdt: find.DEFAULT_LOOK.mdt } }).looks, {}, 'the old single set is dropped');
+});
+
+test('the game\'s MDT measured darker (an SDR screen) darkens the pages without colours of their own', () => {
+  const find = require('../find');
+  assert.strictEqual(find.mdtShade(null), 1, 'not measured: as made');
+  assert.strictEqual(find.mdtShade(find.DEFAULT_LOOK.mdt), 1);
+  // The same MDT, drawn at 60% (the dimmer SDR picture).
+  const W = 2000, H = 1250, s = { x: 423, y: 263, width: 1155, height: 684 };
+  const dim = find.look('mdt', picture(W, H, [90, 80, 70], gameMdt(s), 0.6), W, H, s);
+  assert.ok(Math.abs(find.mdtShade(dim) - 0.6) < 0.03, String(find.mdtShade(dim)));
+  const bmp = Buffer.alloc(W * H * 4);
+  assert.strictEqual(find.mdtShade({ ...find.DEFAULT_LOOK.mdt, rail: '#ffffff', header: '#ffffff' }), 1, 'never brighter');
+  assert.strictEqual(find.mdtShade({ ...find.DEFAULT_LOOK.mdt, rail: '#000000', header: '#000000' }), 0.4, 'never black');
+  // game.exe: brightness in the fourth byte on HDR, zero on SDR.
+  const r = { x: 0, y: 0, width: W, height: H };
+  assert.strictEqual(find.isHdrCapture(bmp, W, H, r), false);
+  for (let i = 3; i < bmp.length; i += 4) bmp[i] = 20;
+  assert.strictEqual(find.isHdrCapture(bmp, W, H, r), true);
 });
 
 test('notices: what changed becomes a card, and a dot until opened', () => {

@@ -7,6 +7,7 @@ window.overlay.onLayout(l => {
   root.setProperty('--h', l.headerH + 'px');
   root.setProperty('--shift', (l.titleShift || 0) + 'px');
   setHdr(l.hdrBoost);
+  document.getElementById('shade').style.opacity = l.shade < 1 ? (1 - l.shade).toFixed(2) : '0';
   if (l.look) { root.setProperty('--header', l.look.header); root.setProperty('--gold', l.look.gold); }
   document.body.classList.toggle('in-game', !!l.inGame);
   // The Lookup and CAD tabs draw their own pages here, and name the bar themselves.

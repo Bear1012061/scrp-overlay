@@ -167,7 +167,11 @@ function makeDevice(name) {
   for (const ev of ['did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading', 'page-title-updated']) view.webContents.on(ev, info);
 
   if (name === 'mdt') {
-    view.webContents.on('dom-ready', () => view.webContents.insertCSS(MDT_IN_PANEL_CSS).catch(() => {}));
+    view.webContents.on('dom-ready', () => {
+      view.webContents.insertCSS(MDT_IN_PANEL_CSS).catch(() => {});
+      const d = devices.mdt;   // a new page: its shade again
+      if (d) { const k = d.shade; d.shade = 1; d.shadeKey = null; shadeView(d, k ?? 1); }
+    });
     view.webContents.loadURL(config.department(settings.department).mdt);
   }
   else {
@@ -229,6 +233,7 @@ function place(name) {
   }
   page.look = lookOf(name);
   page.hdrBoost = boostFor(name);
+  if (name === 'mdt') { page.shade = mdtShade(); shadeView(d, page.shade); }
   if (name === 'phone') page.dots = dotCounts();
   d.win.webContents.send('layout', page);
 }
@@ -418,6 +423,12 @@ async function pollGame(generation) {
     const data = await gameClient().read(plan.boxes);
     if (quitting || generation !== watchGeneration || lining) return;
     if (!data) return pauseGame('paused');
+    // SDR or HDR now (game.exe's fourth byte), for the colours measured on each.
+    let lit = 0, seen = 0;
+    for (let i = 3; i < data.length; i += 64) { seen++; if (data[i]) lit++; }
+    const hdrNow = seen > 0 && lit / seen > 0.02;
+    if (hdrNow === gameHdr) hdrVotes = 0;
+    else if (++hdrVotes >= 5) { gameHdr = hdrNow; hdrVotes = 0; if (isOpen('mdt')) place('mdt'); updateTabs(); }
     const { result, white } = plan.measure(data);
     for (const name of config.LANDMARK_NAMES) if (!profiles[name] && settings.learned[name]) result[name] = 255;
     if (white !== null && Math.abs(white-autoWhite) >= .095) {
@@ -630,7 +641,20 @@ async function findAgain() {
   frameWin.focus();
 }
 
-const lookOf = name => find.DEFAULT_LOOK[name];
+/* The game's colours, measured when the device was lined up: one set for
+   an SDR screen and one for HDR, where the game draws its MDT brighter. */
+let gameHdr = false, hdrVotes = 0;
+const lookOf = name => ((settings.looks || {})[name] || {})[gameHdr ? 'hdr' : 'sdr'] || find.DEFAULT_LOOK[name];
+const mdtShade = () => find.mdtShade(((settings.looks || {}).mdt || {})[gameHdr ? 'hdr' : 'sdr']);
+/* The department's site, darkened to match (it has its own colours). */
+const shadeCss = k => `html::after { content: ""; position: fixed; inset: 0; background: rgba(0, 0, 0, ${(1 - k).toFixed(2)}); pointer-events: none; z-index: 2147483647; }`;
+async function shadeView(d, k) {
+  if (d.shade === k) return;
+  d.shade = k;
+  const wc = d.view.webContents;
+  if (d.shadeKey) { wc.removeInsertedCSS(d.shadeKey).catch(() => {}); d.shadeKey = null; }
+  if (k < 1) d.shadeKey = await wc.insertCSS(shadeCss(k)).catch(() => null);
+}
 
 let frameStart = null;
 function frameMove(mode, dx, dy) {
@@ -667,9 +691,16 @@ async function finishLineUp(keep) {
         settings.learned[lm] = { display: String(display.id), rects, sig: detect.signatureOf(full.bitmap, full.width, full.height, rects), threshold: old ? old.threshold : detect.DEFAULT_THRESHOLD };
         latches[lm] = newLatch();
       }
+      const inShot = toShot(full, s);
+      gameHdr = find.isHdrCapture(full.bitmap, full.width, full.height, inShot);
+      hdrVotes = 0;
+      if (name === 'mdt') {
+        // The game's MDT colours here, kept for this kind of screen (SDR or HDR).
+        const l = find.look('mdt', full.bitmap, full.width, full.height, inShot);
+        if (l !== find.DEFAULT_LOOK.mdt) settings.looks.mdt = { ...(settings.looks.mdt || {}), [gameHdr ? 'hdr' : 'sdr']: l };
+      }
       if (name === 'phone') {
         // This phone's own rows and home control (the styles differ a little).
-        const inShot = toShot(full, s);
         settings.phoneGrid = find.phoneGrid(full.bitmap, full.width, full.height, inShot);
         savePhoneStatus(settings.phoneGrid && find.statusStrip(full.bitmap, full.width, full.height, inShot, settings.phoneGrid.cornerTop));
         learnHotbar(full, display, s);

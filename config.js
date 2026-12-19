@@ -66,7 +66,7 @@ const DEFAULTS = {
   radioStyle: 'classic',   // the radio page's look: 'classic' or 'handheld' (the page reports it)
   radioSize: 'medium',     // the handheld look's size: 'small', 'medium' or 'large'
   learned: {},    // landmark → {display, rects, sig, threshold}
-  looks: {},      // 'mdt' | 'phone' → the game's colours on this screen (find.js)
+  looks: {},      // 'mdt' → { sdr, hdr }: the game's colours on this screen, measured at line-up (find.js)
   autoPhoneHdr: true,
   mdtHdrBoost: 1,  // independent of the phone, including on upgrade
   hdrBoost: 2,    // on an HDR screen, the phone is drawn this many times brighter (1 = as other apps)
@@ -156,7 +156,11 @@ function withDefaults(saved) {
     out.hotbar = null;
     delete out.learned.hotbar;
   }
-  for (const d of DEVICES) { const l = find.validLook(d, (s.looks || {})[d]); if (l) out.looks[d] = l; }
+  for (const d of DEVICES) {
+    const saved = (s.looks || {})[d] || {}, both = {};
+    for (const mode of ['sdr', 'hdr']) { const l = find.validLook(d, saved[mode]); if (l) both[mode] = l; }
+    if (Object.keys(both).length) out.looks[d] = both;
+  }
   for (const key of ['hdrBoost', 'mdtHdrBoost']) {
     const value = s[key];
     if (typeof value === 'number' && value >= 1 && value <= 4) out[key] = Math.round(value * 20) / 20;

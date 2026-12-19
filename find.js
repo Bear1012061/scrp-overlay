@@ -336,6 +336,29 @@ function look(name, bmp, w, h, s) {
   return { rail: hex(rail), header: hex(header), gold: hex(gold), edge: scaled(GAME.edge), active: scaled(GAME.active), activeEdge: scaled(GAME.activeEdge) };
 }
 
+/**
+ * How much darker (or brighter) the game draws its MDT here than the colours
+ * SCRP's MDT pages were made in: the measured rail and title bar against
+ * the usual ones. Pages without a measured colour of their own are scaled
+ * by this. 1 = the same.
+ */
+function mdtShade(l) {
+  if (!l) return 1;
+  const sum = c => (typeof c === 'string' ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : c).reduce((a, b) => a + b, 0);
+  const k = (sum(l.rail) + sum(l.header)) / (sum(GAME.rail) + sum(GAME.header));
+  return Math.round(Math.max(0.4, Math.min(1, k)) * 100) / 100;
+}
+
+/** Whether a capture came from an HDR screen: game.exe puts each pixel's
+    brightness in the fourth byte there, and zero on an SDR screen. */
+function isHdrCapture(bmp, w, h, r) {
+  let seen = 0, lit = 0;
+  const x0 = Math.max(0, Math.round(r.x)), y0 = Math.max(0, Math.round(r.y));
+  const x1 = Math.min(w, Math.round(r.x + r.width)), y1 = Math.min(h, Math.round(r.y + r.height));
+  for (let y = y0; y < y1; y += 4) for (let x = x0; x < x1; x += 4) { seen++; if (bmp[(y * w + x) * 4 + 3]) lit++; }
+  return seen > 0 && lit / seen > 0.02;
+}
+
 /** Saved looks, checked: only #rrggbb values for the known keys. */
 function validLook(name, l) {
   const base = DEFAULT_LOOK[name];
@@ -439,4 +462,4 @@ function scanTools(bmp, w, h, top, center, scale) {
   return best;
 }
 
-module.exports = { findMdt, findPhone, phoneGrid, statusStrip, findHotbar, look, validLook, DEFAULT_LOOK, GAME };
+module.exports = { findMdt, findPhone, phoneGrid, statusStrip, findHotbar, look, validLook, mdtShade, isHdrCapture, DEFAULT_LOOK, GAME };

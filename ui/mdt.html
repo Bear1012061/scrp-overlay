@@ -25,6 +25,8 @@
   .close { position: absolute; right: calc(var(--h) * 0.3); top: 0; height: calc(var(--h) * 0.85); border: 0; background: none;
     color: #d2243f; font: 700 calc(var(--h) * 0.6) / 1 "Segoe UI", system-ui, sans-serif; cursor: pointer; }
   body.in-game .close { display: none; }   /* the game's own X shows through instead */
+  /* Darkens our own pages (Lookup, CAD) to the game's MDT on this screen. */
+  #shade { position: fixed; left: 0; right: 0; top: var(--h); bottom: 0; background: #000; opacity: 0; pointer-events: none; z-index: 2147483646; }
   #hdr { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2147483647; pointer-events: none; mix-blend-mode: multiply; }
 </style>
 </head>
@@ -54,6 +56,7 @@
   <section class="col scroll" id="cdLeft"></section>
   <section class="col scroll" id="cdOut"></section>
 </main>
+<div id="shade"></div>
 <script src="hdr.js"></script>
 <script src="mdt.js"></script>
 <script src="lookup.js"></script>
