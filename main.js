@@ -354,7 +354,9 @@ function gameClient() {
 }
 function pauseGame(state) {
   if (watchState === state) return;
+  const was = watchState;
   watchState = state;
+  if (was === 'paused' || state === 'paused') registerHotkeys();   // Roblox isn't in front: let other games have the keys
   phoneDrag = null;
   for (const name of config.LANDMARK_NAMES) {
     delete diff[name];
@@ -408,14 +410,17 @@ async function configureWatcher() {
   const generation = ++watchGeneration;
   clearTimeout(pollTimer);
   if (!windows || !settings.follow) {
-    client?.close(); client=null; watchState='off'; return;
+    const was = watchState;
+    client?.close(); client=null; watchState='off';
+    if (was === 'paused') registerHotkeys();
+    return;
   }
   pollGame(generation);
 }
 let lastStateSent = 0;
 function onReadings(r) {
   if (!settings.follow) return;
-  if (watchState !== 'ok') { clearTimeout(watchTimeout); watchState = 'ok'; }
+  if (watchState !== 'ok') { clearTimeout(watchTimeout); const was = watchState; watchState = 'ok'; if (was === 'paused') registerHotkeys(); }
   for (const [name, d] of Object.entries(r)) {
     const l = movedPhone?.[name] || settings.learned[name];
     if (!l || typeof d !== 'number') continue;
@@ -859,9 +864,18 @@ function startHook() {
 }
 
 /* ── Hotkeys ─────────────────────────────────────────────────── */
+/* While following the game, the keys only belong to SCRP when Roblox (or
+   SCRP itself) is in front. Otherwise a key like F8 goes to whatever else
+   is running, such as another game's clip key. */
+const robloxAway = () => windows && settings.follow && watchState === 'paused' && !BrowserWindow.getFocusedWindow();
+for (const event of ['browser-window-focus', 'browser-window-blur']) {
+  app.on(event, () => setImmediate(() => { if (!quitting && settings && windows && settings.follow && watchState === 'paused') registerHotkeys(); }));
+}
+
 function registerHotkeys() {
   globalShortcut.unregisterAll();
   hotkeyFailures = [];
+  if (keysPaused || robloxAway()) { buildTray(); return; }
   for (const name of config.PANELS) {
     const key = settings.hotkeys[name];
     if (!key) continue;
@@ -1950,6 +1964,8 @@ ipcMain.on('setup-line-up', (e, name) => {
     setupTimer = null;
     if (!alive(welcomeWin)) return;
     lineUp(name);
+    // Lining up couldn't start (it says why): back to the full setup window.
+    if (!lining && setupBounds) { welcomeWin.setBounds(setupBounds); setupBounds = null; }
   }, 5000);
 });
 
