@@ -121,7 +121,7 @@ function title(t) { document.getElementById('appName').textContent = t; }
    usually instant too. Kept in memory only, never on disk. */
 const cache = new Map();
 const ACCENTS = { order: '#e0700f', orders: '#3d63d6', call: '#d62839', tips: '#b87508', warrants: '#6a3fd8', cases: '#1985c4',
-  citations: '#13985f', vehicles: '#3b475a', firearms: '#cf4a12', profile: '#4a5563' };
+  citations: '#13985f', vehicles: '#3b475a', firearms: '#cf4a12', profile: '#4a5563', chats: '#1f9d55' };
 const READS = {
   bootstrap: { kind: 'api', action: 'bootstrap' },
   orders: { kind: 'api', action: 'my_orders' },
@@ -134,6 +134,7 @@ const READS = {
   guns: { kind: 'civilian', endpoint: 'firearms.php', action: 'mine' },
   catalog: { kind: 'civilian', endpoint: 'firearms.php', action: 'catalog' },
   dispatch: { kind: 'civilian', endpoint: 'dispatcher_ping.php', action: '' },
+  chats: { kind: 'api', action: 'chat_teams' },
 };
 const good = r => !!r && !r.offline && r.success !== false && !r.error;
 async function fetchRead(key, req) {
@@ -940,6 +941,209 @@ function gunForm(s) {
   if (!cache.get('catalog')) fetchRead('catalog').then(() => { if (s.live()) { keep(); draw(); } });
 }
 
+/* ── Chats: your group chats and your business teams' channels ─────
+   The same chats as CivOps on the web (Messages, and each team's chat),
+   so a conversation carries on wherever you are. */
+const initialsOf = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?';
+const hueOf = id => { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) % 360; };
+const faceOf = (p, cls) => p && p.avatar
+  ? `<img class="face ${cls || ''}" src="${esc(p.avatar)}" alt="">`
+  : `<span class="face ${cls || ''}" style="--h:${hueOf(p ? p.id : '')}">${esc(initialsOf(p ? p.name : '?'))}</span>`;
+const chatWhen = t => { const d = t ? new Date(/Z$/.test(t) ? t : String(t).replace(' ', 'T') + 'Z') : null; if (!d || isNaN(d)) return '';
+  return Date.now() - d < 864e5 && d.getDate() === new Date().getDate() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+function chatEntry(id) {
+  const d = cache.get('chats') || {};
+  const g = (d.groups || []).find(x => x.id === id);
+  if (g) return { group: g };
+  for (const t of d.teams || []) { const c = (t.chats || []).find(x => x.id === id); if (c) return { team: t, chat: c }; }
+  return null;
+}
+
+async function chats(s) {
+  title('Chats');
+  if (!(await signedIn(s))) return;
+  const draw = r => {
+    const me2 = String(r.me || '');
+    const groups = r.groups || [], teams = r.teams || [];
+    const groupRow = g => {
+      const others = (g.members || []).filter(m => m.id !== me2);
+      const last = g.last ? (g.last.mine ? 'You: ' : g.last.who && (g.members || []).length > 2 ? g.last.who.split(' ')[0] + ': ' : '') + g.last.text : '';
+      return `<button class="chatrow ${g.unread ? 'unread' : ''}" data-chat="${esc(g.id)}">
+        <span class="faces">${others.length > 1 ? faceOf(others[0], 'a') + faceOf(others[1], 'b') : faceOf(others[0] || (g.members || [])[0])}</span>
+        <span class="ct"><span class="cn"><b>${esc(g.name)}</b><time>${esc(chatWhen(g.last && g.last.at))}</time></span><span class="cl">${esc(last)}</span></span>
+        ${g.unread ? '<i class="udot"></i>' : ''}</button>`;
+    };
+    const teamRow = (t, c) => `<button class="chatrow ${c.unread ? 'unread' : ''}" data-chat="${esc(c.id)}">
+        <span class="hash">#</span>
+        <span class="ct"><span class="cn"><b>${esc(c.name)}</b><time>${esc(chatWhen(c.last && c.last.at))}</time></span>
+          <span class="cl">${c.last ? esc((c.last.who ? c.last.who.split(' ')[0] + ': ' : '') + c.last.text) : 'No messages yet'}</span></span>
+        ${c.mentions ? `<i class="ubadge">${c.mentions}</i>` : c.unread ? '<i class="udot"></i>' : ''}</button>`;
+    show(`<button class="cta light" id="newChat">New chat</button>
+      ${groups.length ? `<h4>Group chats</h4><div class="chatlist">${groups.map(groupRow).join('')}</div>` : ''}
+      ${teams.map(t => (t.chats || []).length ? `<h4>${esc(t.name)}</h4><div class="chatlist">${t.chats.map(c => teamRow(t, c)).join('')}</div>` : '').join('')}
+      ${!groups.length && !teams.length ? '<p class="note">No chats yet. Start one with anyone who has signed in to CivOps.</p>' : ''}`);
+    $('#newChat').onclick = () => go(chatPeople, '');
+    $$('[data-chat]').forEach(b => { b.onclick = () => go(chatThread, b.dataset.chat); });
+  };
+  const refresh = () => cached(s, 'chats', draw);
+  await refresh();
+  if (s.live()) timer = setInterval(() => { if (s.live()) refresh(); }, 8000);
+}
+
+function chatThread(s, id) {
+  const e = chatEntry(id);
+  if (!e) { nativeBack(); return; }
+  const g = e.group, me2 = String((cache.get('chats') || {}).me || '');
+  title(g ? g.name : '#' + e.chat.name);
+  const many = !g || (g.members || []).length > 2;
+  let msgs = [], loaded = false, sending = false, polls = 0;
+  show(`${g ? `<div class="chathead"><span>${(g.members || []).length} people</span>
+      <button class="small-btn ${g.dm ? 'on' : ''}" id="bell">${g.dm ? 'DMs on' : 'DMs off'}</button><button class="small-btn" id="info">Details</button></div>`
+      : `<div class="chathead"><span>${esc(e.team.name)}</span></div>`}
+    <div class="chat" id="log"><p class="busy">Loading…</p></div>
+    <div class="foot"><div class="compose"><input id="reply" maxlength="4000" placeholder="Message"><button class="small-btn" id="send">Send</button></div></div>`);
+  if (g) {
+    $('#info').onclick = () => go(chatInfo, id);
+    $('#bell').onclick = async () => {
+      const b = $('#bell'); b.disabled = true;
+      const r = await api('chat_group_dm', { id, on: !g.dm }, true);
+      if (!s.live()) return;
+      b.disabled = false;
+      if (!good(r)) { alertIn(errText(r)); return; }
+      g.dm = !!r.dm;
+      b.textContent = g.dm ? 'DMs on' : 'DMs off'; b.classList.toggle('on', g.dm);
+      if (g.dm && !r.dmReady) alertIn('DMs need your Discord linked to a civilian profile on the CAD.');
+    };
+  }
+  const drawLog = () => {
+    const log = $('#log');
+    if (!log) return;
+    const near = scr.scrollHeight - scr.scrollTop - scr.clientHeight < 80;
+    let prev = null;
+    log.innerHTML = msgs.map(m => {
+      if (m.authorId === 'system') { prev = m; return `<div class="sys">${esc(m.body)}</div>`; }
+      const mine = m.authorId === me2, head = many && !mine && (!prev || prev.authorId !== m.authorId);
+      prev = m;
+      const pics = (m.attachments || []).length && !m.body ? '<i>Sent a picture</i>' : '';
+      const reacts = (m.reactions || []).map(x => esc(x.emoji) + (x.count > 1 ? x.count : '')).join(' ');
+      return `<div class="bubble ${mine ? 'me' : ''}">${head ? `<small>${esc(m.authorName)}</small>` : ''}${m.deleted ? '<i>Message deleted</i>' : esc(m.body) + pics}${reacts ? `<span class="rx">${reacts}</span>` : ''}</div>`;
+    }).join('') || '<p class="muted">No messages yet. Say hello.</p>';
+    if (near || !loaded) scr.scrollTop = scr.scrollHeight;
+  };
+  const poll = async full => {
+    const have = msgs.length ? msgs[msgs.length - 1].id : 0;
+    polls++;
+    const delta = !full && have && polls % 5 !== 0;
+    const r = await api('chat_messages', delta ? { channel: id, after: have } : { channel: id });
+    if (!s.live()) return;
+    if (!good(r)) { if (!loaded) $('#log').innerHTML = failText(r); if (r && r.error === 'forbidden') { cache.delete('chats'); nativeBack(); } return; }
+    const before = JSON.stringify(msgs);
+    if (delta) for (const m of r.messages || []) { const i = msgs.findIndex(x => x.id === m.id); if (i >= 0) msgs[i] = m; else msgs.push(m); }
+    else { const first = (r.messages || [])[0]; msgs = msgs.filter(m => first && m.id < first.id && loaded).concat(r.messages || []); }
+    if (!loaded || JSON.stringify(msgs) !== before) { drawLog(); loaded = true; }
+    const ent = chatEntry(id);
+    if (ent) { (ent.group || ent.chat).unread = 0; (ent.group || ent.chat).mentions = 0; }
+  };
+  const send = async () => {
+    const box = $('#reply'), text = box.value.trim();
+    if (!text || sending) return;
+    sending = true; $('#send').disabled = true;
+    const r = await api('chat_send', { channel: id, body: text }, true);
+    if (!s.live()) return;
+    sending = false; $('#send').disabled = false;
+    if (!good(r)) { alertIn(r && r.error === 'announce_only' ? 'Only editors can post in this channel.' : r && r.error === 'business_locked' ? 'This business is locked, so its chat is read only.' : "That didn't send. Try again."); return; }
+    box.value = '';
+    if (r.message && !msgs.some(m => m.id === r.message.id)) msgs.push(r.message);
+    drawLog(); scr.scrollTop = scr.scrollHeight;
+  };
+  $('#send').onclick = send;
+  $('#reply').onkeydown = ev => { if (ev.key === 'Enter') send(); };
+  poll(true);
+  timer = setInterval(() => { if (s.live()) poll(false); }, 2000);
+}
+
+function chatInfo(s, id) {
+  const e = chatEntry(id);
+  if (!e || !e.group) { nativeBack(); return; }
+  const g = e.group, me2 = String((cache.get('chats') || {}).me || '');
+  title('Details');
+  show(`<div class="card"><div class="t"><span>${esc(g.name)}</span></div>
+      ${(g.members || []).map(m => `<div class="person">${faceOf(m)}<span>${esc(m.id === me2 ? m.name + ' (you)' : m.name)}</span>${m.id === g.createdBy ? '<small>started it</small>' : ''}</div>`).join('')}</div>
+    <button class="cta light" id="add">Add people</button>
+    <label class="switch"><span>Discord DMs<small>New messages here come to you as a DM. Only you see this.</small></span>
+      <input type="checkbox" id="dm" ${g.dm ? 'checked' : ''}><i></i></label>
+    <button class="cta light" id="leave">Leave chat</button>
+    ${g.mine ? '<button class="cta light warn" id="del">Delete for everyone</button>' : ''}`);
+  $('#add').onclick = () => go(chatPeople, id);
+  $('#dm').onchange = async () => {
+    const box = $('#dm'); box.disabled = true;
+    const r = await api('chat_group_dm', { id, on: box.checked }, true);
+    if (!s.live()) return;
+    box.disabled = false;
+    if (!good(r)) { box.checked = g.dm; alertIn(errText(r)); return; }
+    g.dm = !!r.dm; box.checked = g.dm;
+    if (g.dm && !r.dmReady) alertIn('DMs need your Discord linked to a civilian profile on the CAD.');
+  };
+  const out = async (action, ask, el) => {
+    if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = ask; return; }   // tap twice
+    const r = await api(action, { id }, true);
+    if (!s.live()) return;
+    if (!good(r)) { alertIn(errText(r)); return; }
+    cache.delete('chats');
+    stack.splice(stack.length - 2, 2);
+    navDir = 'back'; run();
+  };
+  $('#leave').onclick = () => out('chat_group_leave', 'Tap again to leave', $('#leave'));
+  if ($('#del')) $('#del').onclick = () => out('chat_group_delete', 'Tap again to delete it for everyone', $('#del'));
+}
+
+/* Pick people: for a new chat (id ''), or to add to one. */
+function chatPeople(s, id) {
+  const e = id ? chatEntry(id) : null;
+  title(id ? 'Add people' : 'New chat');
+  const have = e && e.group ? (e.group.members || []).map(m => m.id) : [String((cache.get('chats') || {}).me || '')];
+  const picked = [];
+  show(`<div class="chips" id="chips"></div>
+    <div class="field"><input id="q" placeholder="Search by name" autocomplete="off"></div>
+    <div id="found"><p class="muted">Type two letters of a name.</p></div>
+    ${id ? '' : '<div class="field"><input id="name" maxlength="64" placeholder="Chat name (optional)"></div>'}
+    <div class="foot"><button class="cta" id="go" disabled><span>${id ? 'Add' : 'Start chat'}</span><span>›</span></button></div>`);
+  const drawChips = () => {
+    $('#chips').innerHTML = picked.map(p => `<button class="chip" data-out="${esc(p.id)}">${esc(p.name)} ✕</button>`).join('');
+    $$('[data-out]').forEach(b => { b.onclick = () => { picked.splice(picked.findIndex(p => p.id === b.dataset.out), 1); drawChips(); find(); }; });
+    $('#go').disabled = !picked.length;
+  };
+  let seq = 0, t = 0;
+  const find = async () => {
+    const q = $('#q').value.trim();
+    if (q.length < 2) { $('#found').innerHTML = '<p class="muted">Type two letters of a name.</p>'; return; }
+    const mine = ++seq;
+    const r = await api('people_search', { q });
+    if (!s.live() || mine !== seq) return;
+    const list = ((r && r.people) || []).filter(p => !have.includes(String(p.id)));
+    $('#found').innerHTML = list.length ? list.map(p => `<button class="person add ${picked.some(x => x.id === String(p.id)) ? 'on' : ''}" data-pick="${esc(p.id)}">${faceOf({ id: String(p.id), name: p.name, avatar: p.avatar })}<span>${esc(p.name)}</span><i>${picked.some(x => x.id === String(p.id)) ? '✓' : '＋'}</i></button>`).join('')
+      : '<p class="muted">Nobody by that name has signed in yet.</p>';
+    $$('[data-pick]').forEach(b => { b.onclick = () => {
+      const p = list.find(x => String(x.id) === b.dataset.pick), i = picked.findIndex(x => x.id === String(p.id));
+      if (i >= 0) picked.splice(i, 1); else picked.push({ id: String(p.id), name: p.name });
+      drawChips(); find();
+    }; });
+  };
+  $('#q').oninput = () => { clearTimeout(t); t = setTimeout(find, 200); };
+  $('#q').focus();
+  $('#go').onclick = async () => {
+    $('#go').disabled = true;
+    const r = id ? await api('chat_group_add', { id, members: picked.map(p => p.id) }, true)
+      : await api('chat_group_create', { members: picked.map(p => p.id), name: $('#name').value }, true);
+    if (!s.live()) return;
+    if (!good(r)) { $('#go').disabled = false; alertIn(r && r.error === 'too_many_people' ? 'A chat holds 25 people at most.' : errText(r)); return; }
+    await fetchRead('chats');
+    if (!s.live()) return;
+    if (id) { stack.pop(); navDir = 'back'; run(); }
+    else swap(chatThread, r.group.id);
+  };
+}
+
 /* The site's own page over the screens; back returns here. */
 function openWeb(where) {
   web = true;
@@ -957,6 +1161,7 @@ const SCREENS = {
   vehicles: vehicles,
   firearms: firearms,
   profile: profile,
+  chats: chats,
 };
 
 window.overlay.onLayout(l => {

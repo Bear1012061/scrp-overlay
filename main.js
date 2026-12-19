@@ -1293,8 +1293,11 @@ function civClient() {
 }
 
 /* What the phone page may ask civ.scrpmdt.com, and nothing else. */
-const CIV_READS = ['bootstrap', 'menu_get', 'my_orders', 'orders_queue', 'service_state'];
+const CIV_READS = ['bootstrap', 'menu_get', 'my_orders', 'orders_queue', 'service_state',
+  // Chats: your teams' channels and your group chats; the server checks you're in each one
+  'chat_teams', 'chat_messages', 'people_search'];
 const CIV_WRITES = ['order_place', 'order_cancel', 'order_stop_repeat',
+  'chat_send', 'chat_group_create', 'chat_group_add', 'chat_group_leave', 'chat_group_delete', 'chat_group_dm',
   // the tablet, for staff: the server checks their role at that business
   'order_update', 'order_claim', 'order_leave', 'duty_set', 'sale_create', 'inventory_save'];
 // The CAD's civilian side, as civ.scrpmdt.com uses it: endpoint → reads and writes.
@@ -1334,6 +1337,7 @@ ipcMain.handle('civ', async (e, req) => {
   const app = noticeAppOf(req);
   if (app) noticeRead(app, d);   // the phone's own reads count too
   if (req && req.kind === 'api' && req.action === 'orders_queue' && req.params) staffRead(String(req.params.business_id || ''), d);
+  if (req && req.kind === 'api' && req.action === 'chat_teams') chatsRead(d, true);
   if (req && req.kind === 'api' && ['order_update', 'duty_set'].includes(req.action)) updateTool();
   // A new order: watch it closely from now, not at the next slow look.
   if (req && req.kind === 'api' && req.action === 'order_place' && good(d) && noticeOn) { ordersBusy = true; clearTimeout(noticeTimer); noticeTimer = setTimeout(pollNotices, NOTICE_FAST_MS); }
@@ -1366,7 +1370,7 @@ const noticeData = () => {
 const good = d => !!d && d.success !== false && !d.offline && !d.error;
 
 function dotCounts() {
-  const s = noticeData(), out = { civops: inboxUnread };
+  const s = noticeData(), out = { civops: inboxUnread, chats: chatsUnread };
   for (const app of Object.keys(NOTICE_APPS)) out[app] = notices.unseen(s.seen[app], s.known[app]);
   return out;
 }
@@ -1399,6 +1403,31 @@ function noticeSeen(app) {
   const s = noticeData();
   if (!NOTICE_APPS[app] || !s.known[app]) return;
   s.seen[app] = s.known[app];
+  writeJson('notices.json', s);
+  sendDots();
+}
+
+/* Chats: a dot for every chat with something unread (a group chat, or a
+   team channel that pinged you), and a card when a group chat has a new
+   message while you aren't looking at Chats. Mentions already come as
+   inbox cards, so channels don't get a second one. */
+let chatsUnread = 0;
+function chatsRead(d, fromPhone) {
+  if (!good(d)) return;
+  const groups = Array.isArray(d.groups) ? d.groups : [], teams = Array.isArray(d.teams) ? d.teams : [];
+  chatsUnread = groups.filter(g => g.unread > 0).length
+    + teams.reduce((n, t) => n + (t.chats || []).filter(c => c.mentions > 0).length, 0);
+  const s = noticeData(), seen = s.chatLast || {}, first = !s.chatLast;
+  const looking = isOpen('phone') && devices.phone.app === 'chats';
+  for (const g of groups) {
+    const key = g.last ? String(g.last.at) + '|' + String(g.last.text) : '';
+    if (!first && key && seen[g.id] !== key && g.unread > 0 && !g.last.mine && !looking && !fromPhone) {
+      notify({ app: 'chats', appName: 'Chats', key: 'chat-' + g.id, title: String(g.name || 'Group chat'),
+               body: (g.last.who ? String(g.last.who).split(' ')[0] + ': ' : '') + String(g.last.text || '') });
+    }
+    seen[g.id] = key;
+  }
+  s.chatLast = seen;
   writeJson('notices.json', s);
   sendDots();
 }
@@ -1512,12 +1541,13 @@ async function pollNotices() {
   const c = civClient(), now = Date.now();
   const due = ['orders'];
   if (now - slowAt >= NOTICE_SLOW_MS) { slowAt = now; due.push('tips', 'warrants', 'citations', 'inbox'); }
-  due.push('staff');
+  due.push('staff', 'chats');
   for (const app of due) {
     if (app !== 'inbox' && now - (readAt[app] || 0) < 10000) continue;   // the phone just read it
     try {
       if (app === 'inbox') { await readInbox(); continue; }
       if (app === 'staff') { await readStaff(); continue; }
+      if (app === 'chats') { chatsRead(await c.api('chat_teams'), false); continue; }
       const d = await NOTICE_APPS[app].read(c);
       if (d && d.error === 'not_signed_in') { noticeOn = false; return; }
       noticeRead(app, d);

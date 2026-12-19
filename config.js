@@ -35,6 +35,7 @@ const PHONE_APPS = [
   { id: 'vehicles', name: 'Vehicles', native: true },
   { id: 'firearms', name: 'Firearms', native: true },
   { id: 'profile', name: 'Profile', native: true },
+  { id: 'chats', name: 'Chats', native: true },
   { id: 'civops', name: 'CivOps', url: '{civops}' },
 ];
 

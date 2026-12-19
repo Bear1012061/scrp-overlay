@@ -118,6 +118,39 @@
   .bubble { max-width: 82%; align-self: flex-start; background: #eef1f5; color: #1f2933; border-radius: 14px 14px 14px 4px; padding: .45em .7em; overflow-wrap: anywhere; }
   .bubble.me { align-self: flex-end; background: var(--accent, #0b2343); color: #fff; border-radius: 14px 14px 4px 14px; }
   .bubble small { display: block; font-size: .72em; font-weight: 700; opacity: .7; margin-bottom: .1em; }
+  /* Chats */
+  .chatlist { background: #fff; border: 1px solid rgba(11, 35, 67, .1); border-radius: 12px; overflow: hidden; }
+  .chatrow { display: flex; align-items: center; gap: .6em; width: 100%; padding: .55em .7em; text-align: left; border-top: 1px solid rgba(11, 35, 67, .07); }
+  .chatrow:first-child { border-top: 0; }
+  .chatrow:active { background: #f1f4f8; }
+  .chatrow .ct { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .1em; }
+  .chatrow .cn { display: flex; align-items: baseline; gap: .4em; }
+  .chatrow .cn b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0b2343; font-weight: 600; }
+  .chatrow .cn time { flex: none; font-size: .72em; color: #7a8592; }
+  .chatrow .cl { font-size: .82em; color: #5d6672; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chatrow.unread .cl { color: #1f2933; font-weight: 600; }
+  .udot { flex: none; width: .55em; height: .55em; border-radius: 50%; background: #2f7ae5; }
+  .ubadge { flex: none; min-width: 1.4em; padding: 0 .35em; border-radius: 999px; background: #e5484d; color: #fff; font-style: normal; font-size: .72em; font-weight: 700; text-align: center; line-height: 1.4em; }
+  .hash { flex: none; width: 2.1em; height: 2.1em; display: grid; place-items: center; border-radius: 50%; background: #eef1f5; color: #5d6672; font-weight: 700; }
+  .face { flex: none; width: 2.1em; height: 2.1em; border-radius: 50%; object-fit: cover; display: grid; place-items: center; font-size: .72em; font-weight: 700; color: #fff; background: hsl(var(--h, 210) 38% 46%); }
+  span.face { width: 2.9em; height: 2.9em; }
+  .faces { position: relative; flex: none; width: 2.1em; height: 2.1em; }
+  .faces .face { position: absolute; inset: 0; width: 100%; height: 100%; font-size: .72em; }
+  .faces .face.a, .faces .face.b { width: 72%; height: 72%; box-shadow: 0 0 0 2px #fff; font-size: .6em; }
+  .faces .face.a { inset: 0 auto auto 0; }
+  .faces .face.b { inset: auto 0 0 auto; }
+  .chathead { display: flex; align-items: center; gap: .4em; margin: .1em 0 .2em; font-size: .82em; color: #5d6672; }
+  .chathead span { flex: 1; }
+  .small-btn.on { background: var(--accent, #0b2343); color: #fff; }
+  .bubble .rx { display: block; margin-top: .15em; font-size: .85em; }
+  .person { display: flex; align-items: center; gap: .6em; width: 100%; padding: .4em .1em; text-align: left; color: #1f2933; }
+  .person > span:not(.face) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .person small { color: #7a8592; font-size: .75em; }
+  .person.add i { font-style: normal; color: var(--accent, #0b2343); font-weight: 700; }
+  .person .face { width: 2em; height: 2em; font-size: .7em; }
+  .chips { display: flex; flex-wrap: wrap; gap: .35em; margin-bottom: .4em; }
+  .chips:empty { display: none; }
+  .chip { font-size: .8em; font-weight: 600; color: #fff; background: var(--accent, #0b2343); border-radius: 999px; padding: .25em .7em; }
   .sys { align-self: center; font-size: .78em; color: #5d6672; background: #f3f5f8; border-radius: 999px; padding: .2em .7em; }
   .callhead { display: flex; justify-content: space-between; align-items: baseline; color: #0b2343; }
   .callhead span { font-size: .85em; color: #d62839; font-weight: 600; }
