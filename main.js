@@ -18,6 +18,7 @@ const {
   globalShortcut, ipcMain, nativeImage, screen, session, shell, webContents,
 } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const fs = require('fs');
 const config = require('./config');
 const layout = require('./layout');
@@ -121,15 +122,27 @@ function permissions() {
         origin === new URL(settings.phoneUrl).origin;
     } catch { return false; }
   }
+  /* The phone's own 911 screen, for a voice call: our page, in the phone's
+     window, with the phone's microphone setting on. */
+  function phonePageMic(wc, url) {
+    try {
+      return !!settings.phoneMic && !!devices.phone && alive(devices.phone.win) && wc === devices.phone.win.webContents &&
+        new URL(url).href.split(/[?#]/)[0] === pathToFileURL(path.join(__dirname, 'ui', 'phone.html')).href;
+    } catch { return false; }
+  }
   session.defaultSession.setDisplayMediaRequestHandler((_request,callback)=>callback({}));
   const allowed = ['media', 'notifications', 'clipboard-sanitized-write'];
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
     const url = details.requestingUrl || wc?.getURL();
     const audioOnly = details.mediaTypes?.length && details.mediaTypes.every(t => t === 'audio');
+    if (permission === 'media' && audioOnly && phonePageMic(wc, url)) return cb(true);
     cb((permission!=='notifications'||settings.notify) && config.isScrpUrl(url) && allowed.includes(permission) && (permission !== 'media' || (audioOnly && details.isMainFrame !== false && audioAllowed(wc, url))));
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => (permission!=='notifications'||settings.notify) && config.isScrpUrl(origin) && allowed.includes(permission) &&
-    (permission !== 'media' || (details?.mediaType !== 'video' && audioAllowed(wc, origin))));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if (permission === 'media' && details?.mediaType !== 'video' && wc && phonePageMic(wc, wc.getURL())) return true;
+    return (permission!=='notifications'||settings.notify) && config.isScrpUrl(origin) && allowed.includes(permission) &&
+      (permission !== 'media' || (details?.mediaType !== 'video' && audioAllowed(wc, origin)));
+  });
 }
 
 function onTop(win) {
@@ -1302,12 +1315,17 @@ const CIV_WRITES = ['order_place', 'order_cancel', 'order_stop_repeat',
   'order_update', 'order_claim', 'order_leave', 'duty_set', 'sale_create', 'inventory_save'];
 // The CAD's civilian side, as civ.scrpmdt.com uses it: endpoint → reads and writes.
 const CIV_CIVILIAN = {
-  'civilian.php': { get: ['vehicles', 'citations'], post: [] },
+  'civilian.php': { get: ['vehicles', 'citations', 'profile', 'personas', 'vehicle_autofill'],
+    post: ['update', 'profile_ai_fill', 'vehicle_save', 'vehicle_status', 'vehicle_link_crime', 'vehicle_unlink_crime', 'vehicle_delete', 'citation_status', 'citation_rp', 'trespass_rp',
+      'persona_create', 'persona_activate', 'persona_delete'] },
   'dispatcher_ping.php': { get: [''], post: [] },
   'calls911.php': { get: [], post: ['my_location', 'submit', 'poll', 'ai_tick', 'send_message', 'close'] },
+  // 911 by voice: the AI dispatcher's call, and a token for a human dispatcher's
+  'calls911_voice.php': { get: [], post: ['ready', 'start', 'stop', 'relay_start'] },
+  'agora_rtc_token.php': { get: [''], post: [] },
   'tips.php': { get: ['categories', 'my'], post: ['submit', 'reply'] },
   'civ_warrant.php': { get: ['my', 'subjects'], post: ['request', 'cancel'] },
-  'firearms.php': { get: ['catalog', 'mine'], post: ['checkout', 'update'] },
+  'firearms.php': { get: ['catalog', 'mine', 'arrests'], post: ['checkout', 'update', 'link_crime', 'unlink_crime', 'delete'] },
 };
 async function civCall(req) {
   const c = civClient(), r = req && typeof req === 'object' ? req : {};

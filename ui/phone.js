@@ -54,7 +54,7 @@ function home() {
 /* ── The phone's own screens ──────────────────────────────────────
    Drawn straight from civ.scrpmdt.com's API (through main, which only
    passes on what these screens need), so they open at once and fit the
-   game's phone. 911, tips and the rest still open the site's own pages. */
+   game's phone. Everything the site does for a civilian is done here. */
 
 const scr = document.getElementById('screen');
 let stack = [];          // [{draw, args}] for this app; back pops
@@ -92,7 +92,7 @@ const ERRORS = {
   closed: 'They are closed right now. Try again when they open.', ordering_off: 'They are not taking online orders right now.',
   below_minimum: 'Your cart is below their minimum.', location_required: 'Add where it should go.', bad_fulfilment: 'Pick how you want it.',
   empty_cart: 'Your cart is empty.', unknown_item: 'Something in your cart is no longer on the menu.', not_signed_in: 'Sign in first.',
-  pin_required: 'This one needs a pin on the map. Open the full page.', nobody_on_duty: 'Nobody is on duty right now. Try again soon.',
+  pin_required: 'Drop a pin on the map first.', nobody_on_duty: 'Nobody is on duty right now. Try again soon.',
   too_late: 'It has already been accepted, so it can no longer be cancelled here.', network: "Couldn't reach SCRP. Check your connection.",
 };
 const errText = r => {
@@ -106,28 +106,104 @@ const day = v => { const d = v ? new Date(String(v).replace(' ', 'T')) : null; r
 
 let shownGen = -1;   // redrawing the same screen (an option ticked) keeps its scroll
 let navDir = '';     // 'fwd' or 'back': the next new screen slides in from that side
+let curTitle = '';
 function show(html) {
   const top = scr.scrollTop, fresh = shownGen !== gen;
-  scr.innerHTML = html; scr.scrollTop = fresh ? 0 : top; shownGen = gen;
+  // The first screen of an app has an iOS large title; the bar's small one fades in on scroll.
+  const head = stack[stack.length - 1];
+  const big = stack.length === 1 && !!head && !head.draw.plain;
+  document.body.classList.toggle('lt', big);
+  scr.innerHTML = (big ? `<h1 class="lt">${esc(curTitle)}</h1>` : '') + html;
+  scr.scrollTop = fresh ? 0 : top; shownGen = gen;
+  onScroll();
   if (fresh && navDir) { scr.classList.remove('in-fwd', 'in-back'); void scr.offsetWidth; scr.classList.add('in-' + navDir); }
   navDir = '';
 }
+function onScroll() {
+  const y = scr.scrollTop;
+  document.body.classList.toggle('scrolled', y > 2);
+  document.body.classList.toggle('past', y > 30);
+}
+scr.addEventListener('scroll', onScroll, { passive: true });
 function busy() { show('<p class="busy">Loading…</p>'); }
-function title(t) { document.getElementById('appName').textContent = t; }
+function title(t) {
+  curTitle = t;
+  document.getElementById('appName').textContent = t;
+  const h = scr.querySelector('h1.lt');
+  if (h) h.textContent = t;
+}
+
+/* Small line icons for list rows and big circles. */
+const SVG = {
+  car: '<svg viewBox="0 0 24 24"><path d="M4.5 12.5l1.7-4.6A2 2 0 0 1 8.1 6.6h7.8a2 2 0 0 1 1.9 1.3l1.7 4.6"/><rect x="3" y="12.5" width="18" height="5" rx="1.5"/><path d="M6 17.5v1.8M18 17.5v1.8M6.5 15h1.5M16 15h1.5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+  ticket: '<svg viewBox="0 0 24 24"><path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="2 2"/></svg>',
+  cuffs: '<svg viewBox="0 0 24 24"><circle cx="7" cy="14" r="4"/><circle cx="17" cy="14" r="4"/><path d="M10 10l1.5-3h1l1.5 3"/></svg>',
+  ban: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>',
+  gun: '<svg viewBox="0 0 24 24"><path d="M3 8h17v4h-7l-1 2h-3l-1 4H5l1.5-6H3z"/></svg>',
+  person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.8 3.6-5.5 7-5.5s6.2 1.7 7 5.5"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24"><path d="M15 10V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5 2.2M5 11a7 7 0 0 0 11.4 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16"/></svg>',
+  hang: '<svg viewBox="0 0 24 24"><path d="M3 14.5c5-4.7 13-4.7 18 0l-2.3 2.6-3.4-1.5v-2.4a10 10 0 0 0-6.6 0v2.4l-3.4 1.5z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+};
+const chev = '<i class="chev"></i>';
+// Only a real colour from the server goes into a style attribute.
+const swatch = c => /^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? String(c) : '';
+const fmtDate = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); if (!m) return String(v || ''); const d = new Date(+m[1], +m[2] - 1, +m[3]); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
+const plateOf = v => String(v || '').toUpperCase();
+
+/* The choices the site's forms offer (civops-civilian.js), so a value set
+   here reads the same there. */
+const OPT = {
+  sex: ['', 'Male', 'Female', 'Non-binary', 'Unspecified'],
+  race: ['', 'White', 'Black', 'Hispanic', 'Asian', 'Native American', 'Pacific Islander', 'Middle Eastern', 'Two or more', 'Other'],
+  state: ['', 'SC', 'NC', 'GA', 'FL', 'TN', 'VA', 'AL', 'MS', 'KY', 'WV', 'MD', 'DE', 'NY', 'NJ', 'PA', 'OH', 'TX', 'CA', 'Other'],
+  dlClass: ['', 'D — Regular', 'E — Chauffeur', 'M — Motorcycle', 'A — CDL Combination', 'B — CDL Heavy', 'C — CDL Small', 'Learner Permit', 'None'],
+  dlStatus: ['', 'Valid', 'Expired', 'Suspended', 'Revoked', 'Restricted', 'Never issued'],
+  hair: ['', 'Black', 'Brown', 'Blonde', 'Red', 'Auburn', 'Grey', 'White', 'Bald', 'Dyed / Other'],
+  eyes: ['', 'Brown', 'Blue', 'Green', 'Hazel', 'Grey', 'Amber', 'Other'],
+  build: ['', 'Slim', 'Average', 'Athletic', 'Heavy', 'Stocky', 'Tall and thin'],
+  blood: ['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'Unknown'],
+  bodyStyle: ['', 'Sedan', 'Coupe', 'SUV', 'Pickup', 'Van', 'Minivan', 'Wagon', 'Hatchback', 'Convertible', 'Motorcycle', 'Box Truck', 'Semi Tractor', 'Trailer', 'Bus', 'Other'],
+  vehColor: ['', 'Black', 'White', 'Grey', 'Silver', 'Red', 'Blue', 'Green', 'Brown', 'Beige', 'Yellow', 'Orange', 'Gold', 'Purple', 'Maroon', 'Two-tone', 'Other'],
+  regStatus: ['', 'Valid', 'Expired', 'Suspended', 'Not registered', 'Temporary tag'],
+  insStatus: ['', 'Active', 'Lapsed', 'Cancelled', 'None'],
+};
+const optList = (key, val) => {
+  const l = OPT[key] || [''], all = val && !l.includes(val) ? [...l, val] : l;
+  return all.map(v => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(v || 'Not set')}</option>`).join('');
+};
+/* A grouped form's rows: [field, caption, type, placeholder]. type is text,
+   date, area (a box of text), bool (a switch), or an OPT list. */
+function formRows(rows, f) {
+  return rows.map(([k, label, type, ph]) => {
+    const v = f[k] == null ? '' : String(f[k]);
+    if (type === 'area') return `<label class="fr tall"><span>${esc(label)}</span><textarea data-f="${k}" rows="3" maxlength="4000" placeholder="${esc(ph || '')}">${esc(v)}</textarea></label>`;
+    if (type === 'bool') return `<label class="switch"><span>${esc(label)}${ph ? `<small>${esc(ph)}</small>` : ''}</span><input type="checkbox" data-f="${k}" ${Number(v) ? 'checked' : ''}><i></i></label>`;
+    if (type === 'text' || type === 'date') return `<label class="fr"><span>${esc(label)}</span><input data-f="${k}" type="${type}" maxlength="255" placeholder="${esc(ph || '')}" value="${esc(v)}"></label>`;
+    return `<label class="fr"><span>${esc(label)}</span><select data-f="${k}">${optList(type, v)}</select></label>`;
+  }).join('');
+}
+function readForm(f) { $$('[data-f]').forEach(el => { f[el.dataset.f] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value; }); }
+const kvCard = rows => { const r = rows.filter(x => String(x[1] == null ? '' : x[1]).trim()); return r.length ? `<div class="card"><dl class="kv">${r.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>` : ''; };
+// The CAD's own words when it turns something down; ours when it says nothing.
+const cadErr = (r, fallback) => (r && r.offline ? ERRORS.network : (r && typeof r.error === 'string' && r.error.length > 3 && !/^[a-z_]+$/.test(r.error) ? r.error : fallback || 'That did not work. Try again.'));
 
 /* Speed: every list is kept from the last time it loaded. A screen draws
    what it has at once and redraws only if the fresh answer differs. When
    the phone opens, the lists are fetched ahead, so the first tap is
    usually instant too. Kept in memory only, never on disk. */
 const cache = new Map();
-const ACCENTS = { order: '#e0700f', orders: '#3d63d6', call: '#d62839', tips: '#b87508', warrants: '#6a3fd8', cases: '#1985c4',
-  citations: '#13985f', vehicles: '#3b475a', firearms: '#cf4a12', profile: '#4a5563', chats: '#1f9d55' };
+const ACCENTS = { order: '#f2780c', orders: '#007aff', call: '#ff3b30', tips: '#d98a00', warrants: '#5856d6', cases: '#0a84c1',
+  citations: '#25a244', vehicles: '#007aff', firearms: '#e8590c', profile: '#007aff', chats: '#30b350' };
 const READS = {
   bootstrap: { kind: 'api', action: 'bootstrap' },
   orders: { kind: 'api', action: 'my_orders' },
   citations: { kind: 'civilian', endpoint: 'civilian.php', action: 'citations' },
   vehicles: { kind: 'civilian', endpoint: 'civilian.php', action: 'vehicles' },
   record: { kind: 'record' },
+  prof: { kind: 'civilian', endpoint: 'civilian.php', action: 'profile' },
   tips: { kind: 'civilian', endpoint: 'tips.php', action: 'my' },
   tipCats: { kind: 'civilian', endpoint: 'tips.php', action: 'categories' },
   warrants: { kind: 'civilian', endpoint: 'civ_warrant.php', action: 'my' },
@@ -200,7 +276,7 @@ async function signedIn(s, optional) {
   if (optional) return false;
   if (me && me.offline) { show(`<p class="note">${ERRORS.network}</p><button class="cta light" id="again">Try again</button>`); $('#again').onclick = run; return false; }
   show(`<div class="note"><h3>Sign in to SCRP</h3><p>Sign in with Discord once. Your orders, citations and vehicles then show up here.</p></div>
-    <button class="cta" id="signIn"><span>Sign in with Discord</span><span>›</span></button>`);
+    <button class="cta" id="signIn">Sign in with Discord</button>`);
   $('#signIn').onclick = async () => {
     $('#signIn').disabled = true;
     me = await window.overlay.signIn();
@@ -219,9 +295,10 @@ async function businesses(s) {
 }
 function drawBusinesses(r) {
   const list = r.businesses.slice().sort((a, b) => (b.open - a.open) || a.name.localeCompare(b.name));
-  show(list.length ? list.map((b, i) => `<button class="card" data-i="${i}"><div class="t"><span>${esc(b.name)}</span>
-      <span class="tag ${b.open ? 'on' : ''}">${b.open ? 'OPEN' : 'CLOSED'}</span></div>
-      ${b.tagline || b.category ? `<div class="s">${esc(b.tagline || b.category)}</div>` : ''}</button>`).join('')
+  show(list.length ? `<div class="list ic">${list.map((b, i) => `<button class="cell" data-i="${i}">
+      <span class="ico" style="background:${swatch(b.accent) || '#8e8e93'}">${esc(initialsOf(b.name))}</span>
+      <span class="cb"><span class="ct">${esc(b.name)}</span>${b.tagline || b.category ? `<span class="cs">${esc(b.tagline || b.category)}</span>` : ''}</span>
+      <span class="tag ${b.open ? 'ok' : ''}">${b.open ? 'Open' : 'Closed'}</span>${chev}</button>`).join('')}</div>`
     : '<p class="note">Nobody is taking orders on the phone right now.</p>');
   $$('[data-i]').forEach(el => { el.onclick = () => go(menu, list[Number(el.dataset.i)]); });
   // The menus a tap away are fetched now, so opening one is instant.
@@ -238,20 +315,17 @@ function drawMenu(biz, r) {
   const cart = carts[r.business.id] || (carts[r.business.id] = []);
   const here = o.modes.filter(m => PHONE_MODES.includes(m));
   const ctx = { biz: { ...biz, ...r.business }, ordering: o, items, cart };
-  if (!o.enabled) { show(`<p class="note">${esc(r.business.name)} is not taking online orders right now.</p>`); return; }
+  if (!o.enabled || !here.length) { show(`<p class="note">${esc(r.business.name)} is not taking online orders right now.</p>`); return; }
   const cats = [];
   items.forEach(i => { if (!cats.includes(i.category)) cats.push(i.category); });
   show(`${!r.business.open && o.openOnly ? `<div class="banner">${esc(r.business.name)} is closed. You can look, and order once they open.</div>` : ''}
-    ${here.length ? '' : `<div class="banner">${esc(r.business.name)} takes these on the county map.</div><button class="cta light" id="full">Open their full page</button>`}
-    ${cats.map(c => `${cats.length > 1 ? `<h4>${esc(c || 'Other')}</h4>` : ''}${items.map((it, i) => it.category !== c ? '' : `
-      <button class="card" data-item="${i}" ${it.available && here.length ? '' : 'disabled'}><div class="t"><span>${esc(it.name)}</span>
-        <span>${money(it.price)}${it.options.length ? '+' : ''}</span></div>
-        ${it.description ? `<div class="s">${esc(it.description)}</div>` : ''}${it.available ? '' : '<div class="s"><b>Sold out</b></div>'}</button>`).join('')}`).join('')
+    ${cats.map(c => `${cats.length > 1 ? `<h4>${esc(c || 'Other')}</h4>` : ''}<div class="list">${items.map((it, i) => it.category !== c ? '' : `
+      <button class="cell" data-item="${i}" ${it.available ? '' : 'disabled'}><span class="cb"><span class="ct">${esc(it.name)}</span>
+        ${it.description ? `<span class="cs">${esc(it.description)}</span>` : ''}${it.available ? '' : '<span class="cs">Sold out</span>'}</span>
+        <span class="cv">${money(it.price)}${it.options.length ? '+' : ''}</span></button>`).join('')}</div>`).join('')
       || `<p class="note">Nothing on the ${esc(w.menu.toLowerCase())} yet.</p>`}
-    ${o.prepMinutes ? `<p class="muted">Usually ready in about ${Number(o.prepMinutes)} minutes</p>` : ''}
+    ${o.prepMinutes ? `<p class="foot-note">Usually ready in about ${Number(o.prepMinutes)} minutes</p>` : ''}
     <div class="foot" id="cartBar"></div>`);
-  const full = $('#full');
-  if (full) full.onclick = () => openWeb(r.business.slug || biz.slug);
   $$('[data-item]').forEach(el => { el.onclick = () => go(item, ctx, items[Number(el.dataset.item)]); });
   cartBar(ctx);
 }
@@ -296,35 +370,47 @@ function item(s, ctx, it) {
   draw();
 }
 
+const PIN_ROLES = { route: ['from', 'to'], onsite: ['at'], delivery: ['to'] };
+const pinName = (role, o) => role === 'at' ? 'Where should they come?'
+  : o && o.wording === 'rides' ? (role === 'from' ? 'Pick me up here' : 'Take me here')
+  : (role === 'from' ? 'Collect from' : 'Deliver to');
 function checkout(s, ctx) {
   const { biz, ordering: o, items, cart } = ctx, w = words(o);
   const modes = o.modes.filter(m => PHONE_MODES.includes(m));
   if (!ctx.mode || !modes.includes(ctx.mode)) ctx.mode = modes[0];
-  const f = ctx.form || (ctx.form = { loc: '', when: '', notes: '' });
+  const f = ctx.form || (ctx.form = { loc: '', when: '', notes: '', repeat: '' });
+  const pins = ctx.points || (ctx.points = {});
   let problem = '';
   const draw = () => {
-    const t = totals(items, cart, o.taxPercent), mode = ctx.mode;
+    const t = totals(items, cart, o.taxPercent), mode = ctx.mode, roles = PIN_ROLES[mode] || [];
     const closed = !biz.open && o.openOnly, low = o.minOrder > t.sub;
-    show(`<h3>Your cart</h3>
+    show(`<h4>Your cart</h4><div class="list">
       ${cart.map((l, i) => { const it = items.find(x => x.id === l.id); if (!it) return '';
         const opts = it.options.flatMap((g, gi) => (l.options[gi] || []).map(ci => (g.choices[ci] ? g.choices[ci].label : ''))).filter(Boolean);
         return `<div class="line"><div><b>${esc(it.name)}</b>${opts.length ? `<div class="muted">${opts.map(esc).join(' · ')}</div>` : ''}${l.note ? `<div class="muted">“${esc(l.note)}”</div>` : ''}</div>
           <div class="qty"><button data-lq="${i}:-1" aria-label="One fewer">−</button><b>${l.qty}</b><button data-lq="${i}:1" aria-label="One more">+</button></div>
-          <b>${money(unitPrice(it, l.options) * l.qty)}</b></div>`; }).join('')}
-      <fieldset style="margin-top:.8em"><legend>How do you want it?</legend>${modes.map(m => `<label class="pick"><input type="radio" name="mode" value="${m}" ${m === mode ? 'checked' : ''}><span>${esc(modeName(m, o))}</span></label>`).join('')}</fieldset>
+          <b>${money(unitPrice(it, l.options) * l.qty)}</b></div>`; }).join('')}</div>
+      <fieldset style="margin-top:1.1em"><legend>How do you want it?</legend>${modes.map(m => `<label class="pick"><input type="radio" name="mode" value="${m}" ${m === mode ? 'checked' : ''}><span>${esc(modeName(m, o))}</span></label>`).join('')}</fieldset>
       ${mode === 'delivery' ? `<label class="field">Deliver to <input id="loc" maxlength="190" placeholder="Street and town" value="${esc(f.loc)}"></label>` : ''}
       ${mode === 'dinein' ? `<label class="field">Table or name <input id="loc" maxlength="190" placeholder="Table 4" value="${esc(f.loc)}"></label>` : ''}
-      ${mode === 'appointment' ? `<label class="field">When <input id="when" type="datetime-local" value="${esc(f.when)}"></label>` : ''}
+      ${mode === 'appointment' || mode === 'onsite' ? `<label class="field">When <input id="when" type="datetime-local" value="${esc(f.when)}"></label>` : ''}
+      ${roles.length ? `<h4>On the map${mode === 'delivery' ? ' <small>(optional)</small>' : ''}</h4><div class="list ic pins">${roles.map(role => `<button class="cell" data-pin="${role}">
+          <span class="ico">${SVG.pin}</span><span class="cb"><span class="ct">${esc(pinName(role, o))}</span><span class="cs">${pins[role] ? 'Pin dropped' : 'Tap to drop a pin'}</span></span>
+          ${pins[role] ? '<span class="tag ok">Set</span>' : ''}${chev}</button>`).join('')}</div>` : ''}
+      ${mode === 'route' ? `<label class="field" style="margin-top:.8em">Landmarks <small>(optional)</small><input id="loc" maxlength="190" placeholder="Outside the bank, going to the hospital" value="${esc(f.loc)}"></label>` : ''}
+      ${mode === 'onsite' ? `<label class="field" style="margin-top:.8em">What is it? <small>(optional)</small><input id="loc" maxlength="190" placeholder="Wedding at the park" value="${esc(f.loc)}"></label>
+        <label class="field">Repeat <select id="repeat">${[['', 'Just once'], ['daily', 'Every day'], ['weekly', 'Every week']].map(([k, v]) => `<option value="${k}" ${k === f.repeat ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
       ${o.notes ? `<label class="field">Note for ${esc(biz.name)} <textarea id="notes" maxlength="600" rows="2">${esc(f.notes)}</textarea></label>` : ''}
       <div class="sum"><span>Subtotal</span><span>${money(t.sub)}</span><span>Tax (${Number(o.taxPercent) || 0}%)</span><span>${money(t.tax)}</span>
         <span class="total">Total</span><span class="total">${money(t.total)}</span></div>
       ${low ? `<div class="banner">The minimum is ${money(o.minOrder)}.</div>` : ''}
-      <p class="muted">Paid in roleplay, when you pick it up or it arrives.</p>
+      <p class="foot-note">Paid in roleplay, when you pick it up or it arrives.</p>
       ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
       <div class="foot"><button class="cta" id="place" ${closed || low ? 'disabled' : ''}><span>${closed ? 'Closed right now' : esc(w.place)}</span><span>${money(t.total)}</span></button></div>`);
     const keep = () => { const g = id => { const el = $('#' + id); return el ? el.value : null; };
-      if (g('loc') !== null) f.loc = g('loc'); if (g('when') !== null) f.when = g('when'); if (g('notes') !== null) f.notes = g('notes'); };
-    $$('[name=mode]').forEach(r => { r.onchange = () => { keep(); ctx.mode = r.value; f.loc = ''; draw(); }; });
+      if (g('loc') !== null) f.loc = g('loc'); if (g('when') !== null) f.when = g('when'); if (g('notes') !== null) f.notes = g('notes'); if (g('repeat') !== null) f.repeat = g('repeat'); };
+    $$('[name=mode]').forEach(r => { r.onchange = () => { keep(); ctx.mode = r.value; f.loc = ''; problem = ''; draw(); }; });
+    $$('[data-pin]').forEach(b => { b.onclick = () => { keep(); go(mapPick, ctx, b.dataset.pin); }; });
     $$('[data-lq]').forEach(b => { b.onclick = () => {
       keep();
       const [i, by] = b.dataset.lq.split(':').map(Number);
@@ -335,17 +421,70 @@ function checkout(s, ctx) {
     $('#place').onclick = async () => {
       keep();
       if (mode === 'delivery' && !f.loc.trim()) { problem = ERRORS.location_required; draw(); return; }
+      const missing = mode === 'delivery' ? null : roles.find(r => !pins[r]);
+      if (missing) { problem = 'Drop a pin for “' + pinName(missing, o) + '” first.'; draw(); return; }
       $('#place').disabled = true;
-      const r = await api('order_place', { businessId: biz.id, fulfilment: mode, location: mode === 'delivery' || mode === 'dinein' ? f.loc : '',
-        scheduledFor: mode === 'appointment' ? f.when : '', notes: f.notes, points: [], repeat: '',
+      const r = await api('order_place', { businessId: biz.id, fulfilment: mode, location: ['delivery', 'dinein', 'route', 'onsite'].includes(mode) ? f.loc : '',
+        scheduledFor: mode === 'appointment' || mode === 'onsite' ? f.when : '', notes: f.notes,
+        points: roles.filter(r => pins[r]).map(r => ({ role: r, px: pins[r].px, py: pins[r].py })), repeat: mode === 'onsite' ? f.repeat : '',
         items: cart.map(l => ({ id: l.id, qty: l.qty, options: l.options, note: l.note })) }, true);
       if (!s.live()) return;
       if (!r || !r.success) { problem = errText(r); draw(); return; }
-      cart.length = 0; ctx.form = null; cache.delete('orders');
+      cart.length = 0; ctx.form = null; ctx.points = {}; cache.delete('orders');
       swap(orderStatus, r.order.id, { ...r.order, businessName: biz.name }, r.message || '');
     };
   };
   draw();
+}
+
+/* Drop a pin on the county map (the image the site's map uses, 3121 px
+   square; a pin is a point on it). Drag to look around, tap to drop. */
+const MAP_PX = 3121, MAP_IMG = 'https://cad.scrpmdt.com/fall_blank.png?v=20260928';
+function mapPick(s, ctx, role) {
+  title(pinName(role, ctx.ordering));
+  let pin = ctx.points[role] ? { ...ctx.points[role] } : null;
+  show(`<div class="map" id="map"><div class="layer" id="layer"><img src="${MAP_IMG}" alt="County map" draggable="false"><span class="pin" id="pin" hidden></span></div>
+      <div class="mapzoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div></div>
+    <p class="foot-note">Tap to drop the pin. Drag to move around the county.</p>
+    <div class="foot"><button class="cta" id="use" ${pin ? '' : 'disabled'}>Use this spot</button>${ctx.points[role] ? '<button class="cta light warn" id="clear">Remove pin</button>' : ''}</div>`);
+  const box = $('#map'), layer = $('#layer'), pinEl = $('#pin');
+  layer.style.width = layer.style.height = MAP_PX + 'px';
+  const W = box.clientWidth, H = box.clientHeight, fit = Math.max(W, H) / MAP_PX;
+  let k = pin ? Math.max(fit, 0.32) : fit, x = 0, y = 0;
+  const clamp = () => {
+    const size = MAP_PX * k;
+    x = size <= W ? (W - size) / 2 : Math.min(0, Math.max(W - size, x));
+    y = size <= H ? (H - size) / 2 : Math.min(0, Math.max(H - size, y));
+  };
+  const paint = () => {
+    clamp();
+    layer.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    pinEl.hidden = !pin;
+    if (pin) Object.assign(pinEl.style, { left: pin.px + 'px', top: pin.py + 'px', transform: `scale(${1 / k})` });
+  };
+  const zoom = (by, cx = W / 2, cy = H / 2) => { const nk = Math.min(1.2, Math.max(fit, k * by)); x = cx - (cx - x) * nk / k; y = cy - (cy - y) * nk / k; k = nk; paint(); };
+  if (pin) { x = W / 2 - pin.px * k; y = H / 2 - pin.py * k; }
+  paint();
+  let down = null;
+  box.onpointerdown = e => { if (e.target.closest('.mapzoom')) return; down = { x: e.clientX, y: e.clientY, ox: x, oy: y, moved: false }; box.setPointerCapture(e.pointerId); };
+  box.onpointermove = e => { if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (Math.abs(dx) + Math.abs(dy) > 5) down.moved = true; if (down.moved) { x = down.ox + dx; y = down.oy + dy; paint(); } };
+  box.onpointerup = e => {
+    if (!down) return; const was = down; down = null;
+    if (was.moved) return;
+    const rect = box.getBoundingClientRect();
+    const px = (e.clientX - rect.left - x) / k, py = (e.clientY - rect.top - y) / k;
+    if (px < 0 || py < 0 || px > MAP_PX || py > MAP_PX) return;
+    pin = { px: Math.round(px * 10) / 10, py: Math.round(py * 10) / 10 };
+    if (k < 0.2) zoom(0.32 / k, e.clientX - rect.left, e.clientY - rect.top); else paint();
+    $('#use').disabled = false;
+  };
+  box.onwheel = e => { e.preventDefault(); const rect = box.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - rect.left, e.clientY - rect.top); };
+  $('#zin').onclick = () => zoom(1.5);
+  $('#zout').onclick = () => zoom(1 / 1.5);
+  $('#use').onclick = () => { if (pin) ctx.points[role] = pin; nativeBack(); };
+  const clear = $('#clear');
+  if (clear) clear.onclick = () => { delete ctx.points[role]; nativeBack(); };
 }
 
 /* One order: where it is, live. Opened right after ordering, and from My orders. */
@@ -408,10 +547,11 @@ async function orders(s) {
   if (!(await signedIn(s))) return;
   const draw = r => {
     const list = r.orders || [];
-    show(list.length ? list.map(o => `<button class="card" data-o="${esc(o.id)}"><div class="t"><span>${esc(o.businessName)} · #${esc(o.number)}</span>
-        <span class="tag ${o.status === 'ready' || o.status === 'completed' ? 'ok' : o.status === 'cancelled' ? 'hot' : ''}">${esc(STATUS[o.status] || o.status)}</span><span class="chev">›</span></div>
-      ${o.status !== 'cancelled' ? `<div class="steps">${STEPS.map(x => `<i class="${STEPS.indexOf(x) <= STEPS.indexOf(o.status) ? 'done' : ''}"></i>`).join('')}</div>` : `<div class="s">${esc(o.reason || 'Cancelled')}</div>`}
-      <div class="s">${(o.items || []).map(l => esc(l.qty + '× ' + l.name)).join(', ')} · ${money(o.total)} · ${ago(o.createdAt)}${o.repeat ? ' · ' + esc(REPEATS[o.repeat] || '') : ''}</div></button>`).join('')
+    show(list.length ? `<div class="list">${list.map(o => `<button class="cell" data-o="${esc(o.id)}"><span class="cb">
+        <span class="ct">${esc(o.businessName)} <span class="muted">#${esc(o.number)}</span></span>
+        ${o.status !== 'cancelled' ? `<span class="steps">${STEPS.map(x => `<i class="${STEPS.indexOf(x) <= STEPS.indexOf(o.status) ? 'done' : ''}"></i>`).join('')}</span>` : ''}
+        <span class="cs">${o.status === 'cancelled' ? esc(o.reason || 'Cancelled') + ' · ' : ''}${(o.items || []).map(l => esc(l.qty + '× ' + l.name)).join(', ')} · ${money(o.total)} · ${ago(o.createdAt)}${o.repeat ? ' · ' + esc(REPEATS[o.repeat] || '') : ''}</span></span>
+        <span class="tag ${o.status === 'ready' || o.status === 'completed' ? 'ok' : o.status === 'cancelled' ? 'hot' : 'on'}">${esc(STATUS[o.status] || o.status)}</span>${chev}</button>`).join('')}</div>`
       : '<p class="note">No orders yet. Order from a business in the Order app.</p>');
     $$('[data-o]').forEach(b => { b.onclick = () => go(orderStatus, b.dataset.o, null, ''); });
   };
@@ -421,126 +561,539 @@ async function orders(s) {
 }
 function alertIn(text) { const p = document.createElement('p'); p.className = 'err'; p.textContent = text; scr.prepend(p); }
 
-/* Citations and arrests: read here; paying and the record are on the full page. */
+/* Citations, arrests and trespass notices: read them, mark a ticket paid
+   (or choose not to pay), and choose what stays on your record. */
+/* Citations, arrests and trespass notices: read them, mark a ticket paid
+   (or choose not to pay, and what that costs), and choose what stays on
+   your record for roleplay. The same choices as the site's Citations page. */
 async function citations(s) {
   title('Citations');
   if (!(await signedIn(s))) return;
   cached(s, 'citations', r => {
     const flags = r.flags || {}, cits = r.citations || [], arr = r.arrests || [], tres = r.trespass || [];
-    const meta = c => [day(c.issued_at), c.officer ? 'by ' + c.officer : '', c.department, c.location].filter(Boolean).map(esc).join(' · ');
-    show(`${flags.dl_suspended || flags.warrant ? `<div class="err"><b>${[flags.dl_suspended ? 'Licence suspended' : '', flags.warrant ? 'Active warrant' : ''].filter(Boolean).join(' · ')}</b>${flags.reason ? '<br>' + esc(flags.reason) : ''}</div>` : ''}
-      <h4>Citations · ${cits.length}</h4>
-      ${cits.map(c => `<div class="card"><div class="t"><span>${esc(c.type || 'Citation')}${c.fine ? ' · $' + esc(c.fine) : ''}</span>
-          ${c.unpaid ? `<span class="tag hot">UNPAID</span>` : '<span class="tag ok">PAID</span>'}</div>
-        <div class="s">${meta(c)}</div>${c.plate ? `<div class="d"><span class="tag plate">${esc(String(c.plate).toUpperCase())}</span></div>` : ''}
-        ${c.description ? `<div class="d">${esc(c.description)}</div>` : ''}</div>`).join('') || '<p class="muted">No citations on record.</p>'}
-      <h4>Arrests · ${arr.length}</h4>
-      ${arr.map(a => `<div class="card"><div class="t"><span>${esc(a.type || 'Arrest')}</span>${a.rp_applies ? `<span class="tag ${a.in_rp ? 'hot' : ''}">${a.in_rp ? 'ON RECORD' : 'DROPPED'}</span>` : ''}</div>
-        <div class="s">${meta(a)}</div>${a.description ? `<div class="d">${esc(a.description)}</div>` : ''}</div>`).join('') || '<p class="muted">No arrests on record.</p>'}
-      ${tres.length ? `<h4>Trespass notices · ${tres.length}</h4>${tres.map(t => `<div class="card"><div class="t"><span>${esc(t.property_name || t.property_address || 'Property')}</span>
-        <span class="tag ${t.status === 'active' ? 'hot' : ''}">${esc(String(t.status || '').replace('_', ' ').toUpperCase())}</span></div>
-        <div class="s">${[day(t.issued_at), t.department, t.case_number].filter(Boolean).map(esc).join(' · ')}</div></div>`).join('')}` : ''}
-      <button class="cta light" id="full">Pay or manage on the full page</button>`);
-    $('#full').onclick = () => openWeb('#citations');
+    const sub = c => [c.fine ? '$' + c.fine : '', day(c.issued_at), c.department].filter(Boolean).map(esc).join(' · ');
+    show(`${flags.dl_suspended || flags.warrant ? `<div class="alert"><b>${[flags.dl_suspended ? 'Licence suspended' : '', flags.warrant ? 'Active warrant' : ''].filter(Boolean).join(' · ')}</b>
+        ${flags.reason ? `<span>${esc(flags.reason)}</span>` : ''}<span>Mark the citation paid to clear it.</span></div>` : ''}
+      <h4>Citations</h4>${cits.length ? `<div class="list ic">${cits.map(c => `<button class="cell" data-open="c:${esc(c.id)}">
+          <span class="ico" style="background:${c.unpaid ? '#ff3b30' : '#34c759'}">${SVG.ticket}</span>
+          <span class="cb"><span class="ct">${esc(c.type || 'Citation')}</span><span class="cs">${sub(c)}</span></span>
+          ${c.unpaid ? '<span class="tag hot">Unpaid</span>' : ''}${chev}</button>`).join('')}</div>`
+        : '<p class="empty">No citations on record.</p>'}
+      <h4>Arrests</h4>${arr.length ? `<div class="list ic">${arr.map(a => `<button class="cell" data-open="a:${esc(a.id)}">
+          <span class="ico" style="background:#5856d6">${SVG.cuffs}</span>
+          <span class="cb"><span class="ct">${esc(a.type || 'Arrest')}</span><span class="cs">${sub(a)}</span></span>
+          ${a.rp_applies ? `<span class="tag ${a.in_rp ? 'hot' : ''}">${a.in_rp ? 'On record' : 'Dropped'}</span>` : ''}${chev}</button>`).join('')}</div>`
+        : '<p class="empty">No arrests on record.</p>'}
+      ${tres.length ? `<h4>Trespass notices</h4><div class="list ic">${tres.map(t => `<button class="cell" data-open="t:${esc(t.case_number)}">
+          <span class="ico" style="background:#ff9500">${SVG.ban}</span>
+          <span class="cb"><span class="ct">${esc(t.property_name || t.property_address || 'Property')}</span><span class="cs">${[day(t.issued_at), t.department].filter(Boolean).map(esc).join(' · ')}</span></span>
+          <span class="tag ${t.status === 'active' ? 'hot' : t.status === 'rescinded' ? 'ok' : ''}">${esc(TRESPASS[t.status] || t.status)}</span>${chev}</button>`).join('')}</div>` : ''}`);
+    $$('[data-open]').forEach(b => { b.onclick = () => { const i = b.dataset.open.indexOf(':'); go(recordItem, b.dataset.open.slice(0, i), b.dataset.open.slice(i + 1)); }; });
   });
 }
+const TRESPASS = { active: 'On record', off_record: 'Off record', rescinded: 'Rescinded', expired: 'Expired' };
+const whenFull = v => { const d = v ? new Date(String(v).replace(' ', 'T')) : null; return d && !isNaN(d) ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : String(v || ''); };
 
+/* One ticket, arrest or notice. kind: c, a or t. */
+function recordItem(s, kind, key) {
+  let busyOn = '';
+  const find = () => { const r = cache.get('citations') || {};
+    const list = kind === 'c' ? r.citations : kind === 'a' ? r.arrests : r.trespass;
+    return (list || []).find(x => String(kind === 't' ? x.case_number : x.id) === key); };
+  const act = async (action, body) => {
+    busyOn = action; draw();
+    const r = await cad('civilian.php', action, body, true);
+    if (!s.live()) return;
+    busyOn = '';
+    if (!good(r)) { draw(); alertIn(cadErr(r)); return; }
+    await fetchRead('citations');
+    if (s.live()) draw();
+  };
+  const draw = () => {
+    const c = find();
+    if (!c) { nativeBack(); return; }
+    if (kind === 't') return drawNotice(c);
+    title(kind === 'c' ? 'Citation' : 'Arrest');
+    const state = kind === 'c' ? (c.unpaid ? (c.in_rp === false ? 'Unpaid · out of roleplay' : 'Unpaid · ' + (c.consequence === 'warrant' ? 'warrant out' : 'licence suspended')) : 'Paid') : '';
+    show(`<div class="hero"><span class="big" style="background:${kind === 'a' ? '#5856d6' : c.unpaid ? '#ff3b30' : '#34c759'}">${kind === 'a' ? SVG.cuffs : SVG.ticket}</span>
+        <b>${esc(c.type || (kind === 'a' ? 'Arrest' : 'Citation'))}</b>${c.fine ? `<span>$${esc(c.fine)}</span>` : ''}
+        ${kind === 'c' ? `<span class="tag ${c.unpaid ? 'hot' : 'ok'}">${esc(state)}</span>` : ''}</div>
+      ${kvCard([['Issued', whenFull(c.issued_at)], ['Officer', c.officer], ['Agency', c.department], ['Where', c.location], ['Plate', plateOf(c.plate)]])}
+      ${c.description ? `<div class="card">${esc(c.description)}</div>` : ''}
+      ${kind === 'c' ? (c.unpaid
+        ? `<button class="cta" data-pay="paid" ${busyOn ? 'disabled' : ''}>${busyOn === 'citation_status' ? 'Saving…' : 'Mark paid'}</button>`
+        : `<h4>Not paying?</h4><div class="list">
+            <button class="cell action" data-pay="suspended" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Leave unpaid, suspend my licence</span></span></button>
+            <button class="cell action" data-pay="warrant" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Leave unpaid, a warrant goes out</span></span></button></div>
+           <p class="foot-note">Officers see this when they run your name or plate.</p>`) : ''}
+      ${c.rp_applies ? rpControl(c, kind === 'a', busyOn) : ''}`);
+    $$('[data-pay]').forEach(b => { b.onclick = () => act('citation_status', b.dataset.pay === 'paid'
+      ? { ticket_id: Number(c.id), unpaid: false } : { ticket_id: Number(c.id), unpaid: true, consequence: b.dataset.pay }); });
+    $$('[data-rp]').forEach(b => { b.onclick = () => { if (b.dataset.rp !== (c.rp_mode || 'auto')) act('citation_rp', { ticket_id: Number(c.id), mode: b.dataset.rp }); }; });
+  };
+  const drawNotice = t => {
+    title('Trespass notice');
+    const ends = t.indefinite ? 'until rescinded' : 'until ' + whenFull(t.expires_at);
+    const live = t.status === 'active' || t.status === 'off_record';
+    const record = !live ? '' : t.rp_keep ? `Kept on your record ${ends}.`
+      : t.status === 'active' ? `On your record until ${whenFull(t.rp_until)}${t.rp_keepable ? ', then it drops off unless you keep it' : ''}.`
+      : `Dropped off your record ${whenFull(t.rp_until)} (the 7-day roleplay limit). The notice itself runs ${ends}.`;
+    show(`<div class="hero"><span class="big" style="background:#ff9500">${SVG.ban}</span><b>${esc(t.property_name || t.property_address || 'Property')}</b>
+        <span class="tag ${t.status === 'active' ? 'hot' : t.status === 'rescinded' ? 'ok' : ''}">${esc(TRESPASS[t.status] || t.status)}</span></div>
+      ${live ? `<div class="banner">Do not enter this property ${esc(ends)}.</div>` : ''}
+      ${kvCard([['Address', [t.property_address, t.property_postal ? 'postal ' + t.property_postal : ''].filter(Boolean).join(', ')], ['Served', whenFull(t.issued_at)], ['Officer', t.officer],
+        ['Agency', t.department], ['Case', t.case_number], ['Requested by', [t.complainant_name, t.complainant_title].filter(Boolean).join(', ')], ['Reason', t.reason],
+        ['Rescinded', t.status === 'rescinded' ? whenFull(t.revoked_at) + (t.revoke_source === 'owner' ? ' by the owner' : '') : '']])}
+      ${record ? `<p class="foot-note">${esc(record)}</p>` : ''}
+      ${live && t.rp_keepable ? `<button class="cta ${t.rp_keep ? 'light' : ''}" id="keep" ${busyOn ? 'disabled' : ''}>${t.rp_keep ? 'Let it drop off after 7 days' : 'Keep it on my record'}</button>` : ''}`);
+    const k = $('#keep');
+    if (k) k.onclick = () => act('trespass_rp', { case_number: String(t.case_number), keep: !t.rp_keep });
+  };
+  draw();
+}
+/* On record or not: Auto keeps a ticket a week and an arrest two weeks,
+   Keep holds it, Drop hides it (an arrest only once it is a week old). */
+function rpControl(c, isArrest, busyOn) {
+  const mode = c.rp_mode || 'auto', what = isArrest ? 'arrest' : 'ticket';
+  const short = v => v ? new Date(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+  const canDrop = c.rp_can_drop !== false || mode === 'out';
+  const note = mode === 'in' ? `Kept on record. Officers see this ${what} in a records search.`
+    : mode === 'out' ? `Dropped. Hidden from officers${isArrest ? '' : ', and it cannot suspend your licence'}.`
+    : c.in_rp ? `On record until ${short(c.rp_until)}, then it drops off by itself.` : `Dropped off by itself on ${short(c.rp_until)}.`;
+  return `<h4>On your record <span class="tag ${c.in_rp ? 'hot' : ''}" style="margin-left:.4em">${c.in_rp ? 'On record' : 'Dropped'}</span></h4>
+    <div class="seg" style="margin-top:0">${[['auto', 'Auto'], ['in', 'Keep'], ['out', 'Drop']].map(([m, l]) =>
+      `<button data-rp="${m}" class="${mode === m ? 'on' : ''}" ${busyOn || (m === 'out' && !canDrop) ? 'disabled' : ''}>${l}</button>`).join('')}</div>
+    <p class="foot-note">${esc(note)}${!canDrop ? ' You can drop it from ' + esc(short(c.rp_drop_from)) + '.' : ''}</p>`;
+}
+
+/* Vehicles: everything the site's Vehicles page does, on the phone. */
 async function vehicles(s) {
   title('Vehicles');
   if (!(await signedIn(s))) return;
   cached(s, 'vehicles', r => {
-    show(`${(r.vehicles || []).map(v => { const st = String(v.status || 'registered').toLowerCase();
-        return `<div class="card"><div class="t"><span>${esc(v.label || 'Unlisted vehicle')}</span>${v.plate ? `<span class="tag plate">${esc(String(v.plate).toUpperCase())}</span>` : ''}</div>
-        <div class="d">${st !== 'registered' ? `<span class="tag ${st === 'stolen' ? 'hot' : ''}">${esc(st.toUpperCase())}</span> ` : '<span class="tag ok">REGISTERED</span> '}${Number(v.is_commercial) ? '<span class="tag">CMV</span>' : ''}</div>
-        ${v.notes ? `<div class="s">${esc(v.notes)}</div>` : ''}</div>`; }).join('') || '<p class="note">No vehicles yet. Add one so officers are not guessing at your plate.</p>'}
-      <button class="cta light" id="full">Add or change on the full page</button>`);
-    $('#full').onclick = () => openWeb('#vehicles');
+    const list = r.vehicles || [];
+    show(`${list.length ? `<div class="list ic">${list.map(v => { const st = String(v.status || 'registered').toLowerCase();
+        return `<button class="cell" data-v="${esc(v.id)}">${carIcon(v)}
+          <span class="cb"><span class="ct">${esc(v.label || 'Unlisted vehicle')}</span><span class="cs">${[plateOf(v.plate), v.plate_state].filter(Boolean).map(esc).join(' · ') || 'No plate'}</span></span>
+          ${st !== 'registered' ? `<span class="tag ${st === 'stolen' ? 'hot' : st === 'recovered' ? 'ok' : ''}">${esc(VEH_STATUS[st] || st)}</span>` : vehNeeds(v) ? `<span class="tag hot">${esc(vehNeeds(v))}</span>` : ''}${chev}</button>`; }).join('')}</div>`
+      : '<p class="empty">No vehicles yet. Add one so officers are not guessing at your plate.</p>'}
+      <button class="cta" id="add">Add a vehicle</button>`);
+    $$('[data-v]').forEach(b => { b.onclick = () => go(vehicleView, b.dataset.v); });
+    $('#add').onclick = () => go(vehicleForm, '');
   });
 }
+const VEH_STATUS = { registered: 'Registered', stolen: 'Stolen', recovered: 'Recovered', destroyed: 'Destroyed' };
+const SWATCH = { Black: '#1c1c1e', White: '#f2f2f2', Grey: '#8e8e93', Silver: '#c7c7cc', Red: '#d70015', Blue: '#0a60d0', Green: '#248a3d',
+  Brown: '#7a5230', Beige: '#d8c8a8', Yellow: '#f5c400', Orange: '#f07a10', Gold: '#c9a23a', Purple: '#7d3fc6', Maroon: '#7b1e2b' };
+const LIGHT = ['White', 'Silver', 'Beige', 'Yellow'];
+const carIcon = (v, big) => { const c = SWATCH[v.color] || '#3a3a3c';
+  return `<span class="${big ? 'big' : 'ico'}" style="background:${c};color:${LIGHT.includes(v.color) ? '#1c1c1e' : '#fff'}${LIGHT.includes(v.color) ? ';box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)' : ''}">${SVG.car}</span>`; };
+// What needs doing: registration or insurance that has run out.
+const vehNeeds = v => { const today = new Date().toISOString().slice(0, 10), past = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) && String(d).slice(0, 10) < today;
+  return past(v.registration_expires) || /expired/i.test(v.registration_status || '') ? 'Expired'
+    : past(v.insurance_expires) || /lapsed|cancelled|none/i.test(v.insurance_status || '') ? 'Uninsured' : ''; };
+const findVehicle = id => ((cache.get('vehicles') || {}).vehicles || []).find(v => String(v.id) === String(id));
+const putVehicles = r => { if (r && Array.isArray(r.vehicles)) cache.set('vehicles', { ...(cache.get('vehicles') || {}), vehicles: r.vehicles }); };
+const arrestWhen = v => { const d = v ? new Date(String(v).replace(' ', 'T')) : null; return d && !isNaN(d) ? d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : String(v || ''); };
+
+function vehicleView(s, id) {
+  let busyOn = '', stealing = false, armed = '';
+  const act = async (action, body, after) => {
+    busyOn = action; draw();
+    const r = await cad('civilian.php', action, { vehicle_id: Number(id), ...body }, true);
+    if (!s.live()) { putVehicles(r); return; }
+    busyOn = '';
+    if (!r || !Array.isArray(r.vehicles)) { draw(); alertIn(cadErr(r)); return; }
+    putVehicles(r);
+    if (after) after(); else draw();
+  };
+  const draw = () => {
+    const v = findVehicle(id);
+    if (!v) { nativeBack(); return; }
+    const st = String(v.status || 'registered').toLowerCase();
+    title(v.label || 'Vehicle');
+    const crimes = v.crimes || [];
+    const other = kvCard([['Lienholder', v.lienholder], ['USDOT', v.usdot_number], ['GVWR', v.gvwr], ['Commercial', Number(v.is_commercial) ? 'Yes' : ''], ['Placard', Number(v.disability_placard) ? 'Disability placard' : '']]);
+    show(`<div class="hero">${carIcon(v, true)}<b>${esc(v.label || 'Unlisted vehicle')}</b>
+        ${v.plate ? `<span class="tag plate">${esc(plateOf(v.plate))}</span>` : ''}
+        ${st !== 'registered' ? `<span class="tag ${st === 'stolen' ? 'hot' : st === 'recovered' ? 'ok' : ''}">${esc(VEH_STATUS[st] || st)}</span>` : ''}</div>
+      ${st === 'stolen' && v.stolen_details ? `<div class="banner">${esc(v.stolen_details)}</div>` : ''}
+      <h4>Vehicle</h4>${kvCard([['Plate state', v.plate_state], ['Year', v.year], ['Make', v.make], ['Model', v.model], ['Body', v.body_style], ['Colour', [v.color, v.secondary_color].filter(Boolean).join(' / ')], ['VIN', v.vin]]) || '<p class="empty">Nothing filled in.</p>'}
+      <h4>Registration</h4>${kvCard([['Owner', v.registered_owner], ['Status', v.registration_status], ['Expires', fmtDate(v.registration_expires)]]) || '<p class="empty">Nothing filled in.</p>'}
+      <h4>Insurance</h4>${kvCard([['Carrier', v.insurance_provider], ['Policy', v.insurance_policy], ['Status', v.insurance_status], ['Expires', fmtDate(v.insurance_expires)]]) || '<p class="empty">Nothing filled in.</p>'}
+      ${other ? `<h4>Other</h4>${other}` : ''}
+      ${v.notes ? `<h4>Notes</h4><div class="card">${esc(v.notes)}</div>` : ''}
+      <div class="list" style="margin-top:1.4em"><button class="cell action" id="edit"><span class="cb"><span class="ct">Edit details</span></span>${chev}</button></div>
+      <h4>Standing</h4>
+      ${stealing ? `<div class="form"><label class="fr"><span>Taken from</span><input id="where" maxlength="255" placeholder="Optional"></label></div>
+          <div class="row2"><button class="cta light" id="nevermind">Cancel</button><button class="cta red" id="report" ${busyOn ? 'disabled' : ''}>${busyOn ? 'Reporting…' : 'Report stolen'}</button></div>`
+        : `<div class="list">
+          ${st === 'stolen' ? `<button class="cell action" data-st="recovered" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Mark recovered</span></span></button>`
+            : `<button class="cell danger" id="steal" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Report stolen</span></span></button>`}
+          ${st !== 'registered' ? `<button class="cell action" data-st="registered" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Back on my record</span></span></button>` : ''}</div>`}
+      <h4>Linked to</h4>
+      ${crimes.length ? `<div class="list">${crimes.map(c => `<div class="cell"><span class="cb"><span class="ct">${esc(c.subject_name)}</span>
+          <span class="cs">${[c.charges, arrestWhen(c.occurred_at)].filter(Boolean).map(esc).join(' · ')}</span></span>
+          <button class="small-btn warn" data-un="${esc(c.id)}">${armed === 'c' + c.id ? 'Remove?' : 'Remove'}</button></div>`).join('')}</div>` : ''}
+      <div class="list"><button class="cell action" id="link"><span class="cb"><span class="ct">Link an arrest</span></span>${chev}</button></div>
+      <div class="list" style="margin-top:1.6em"><button class="cell danger" id="del" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">${armed === 'del' ? 'Tap again to remove this vehicle' : 'Remove vehicle'}</span></span></button></div>
+      <p class="foot-note">Removing it stops officers' MDT filling in from it.</p>`);
+    $('#edit').onclick = () => go(vehicleForm, id);
+    $('#link').onclick = () => go(linkArrests, 'vehicle', id);
+    $$('[data-st]').forEach(b => { b.onclick = () => act('vehicle_status', { status: b.dataset.st, stolen_details: '' }); });
+    const steal = $('#steal'); if (steal) steal.onclick = () => { stealing = true; draw(); $('#where').focus(); };
+    const no = $('#nevermind'); if (no) no.onclick = () => { stealing = false; draw(); };
+    const rep = $('#report'); if (rep) rep.onclick = () => { const where = $('#where').value.trim(); stealing = false; act('vehicle_status', { status: 'stolen', stolen_details: where }); };
+    $$('[data-un]').forEach(b => { b.onclick = () => { const k = 'c' + b.dataset.un;
+      if (armed !== k) { armed = k; draw(); return; }
+      armed = ''; act('vehicle_unlink_crime', { crime_id: Number(b.dataset.un) }); }; });
+    $('#del').onclick = async () => {
+      if (armed !== 'del') { armed = 'del'; draw(); return; }
+      armed = ''; busyOn = 'vehicle_delete'; draw();
+      const r = await cad('civilian.php', 'vehicle_delete', { vehicle_id: Number(id) }, true);
+      if (!r || !r.deleted) { busyOn = ''; if (s.live()) { draw(); alertIn(cadErr(r, 'Could not remove the vehicle.')); } return; }
+      putVehicles(r);
+      if (s.live()) nativeBack();
+    };
+  };
+  draw();
+}
+
+/* Recent arrests in your name, ticked and tied to a vehicle or a gun.
+   The same list the site offers (the last week). */
+async function linkArrests(s, kind, id) {
+  title('Link an arrest');
+  busy();
+  const r = await cad('firearms.php', 'arrests', {});
+  if (!s.live()) return;
+  if (!r || r.success === false || !Array.isArray(r.arrests)) { show(`<p class="err">${esc(cadErr(r, 'Could not load your arrests.'))}</p>`); return; }
+  const list = r.arrests, picked = new Set();
+  let sending = false;
+  const draw = () => {
+    show(`${list.length ? `<div class="list">${list.map((c, i) => `<label class="pick"><input type="checkbox" data-i="${i}" ${picked.has(i) ? 'checked' : ''}>
+        <span class="cb"><span class="ct">${esc(c.subject_name)}</span><span class="cs">${[c.charges, arrestWhen(c.occurred_at)].filter(Boolean).map(esc).join(' · ')}</span></span></label>`).join('')}</div>
+        <p class="foot-note">Arrests in your name from the last ${esc(r.days || 7)} days.</p>
+        <button class="cta" id="go" ${picked.size && !sending ? '' : 'disabled'}>${sending ? 'Linking…' : picked.size > 1 ? `Link ${picked.size} arrests` : 'Link'}</button>`
+      : `<p class="empty">No arrests in your name from the last ${esc(r.days || 7)} days.</p>`}`);
+    $$('[data-i]').forEach(b => { b.onchange = () => { const i = Number(b.dataset.i); b.checked ? picked.add(i) : picked.delete(i); draw(); }; });
+    const g = $('#go');
+    if (g) g.onclick = async () => {
+      sending = true; draw();
+      const crimes = [...picked].map(i => list[i]);
+      const res = kind === 'vehicle'
+        ? await cad('civilian.php', 'vehicle_link_crime', { vehicle_id: Number(id), crimes }, true)
+        : await cad('firearms.php', 'link_crime', { firearm_id: Number(id), crimes }, true);
+      sending = false;
+      if (!res || !res.linked) { if (s.live()) { draw(); alertIn(cadErr(res, 'Nothing was linked.')); } return; }
+      if (kind === 'vehicle') putVehicles(res); else putGun(res.firearm);
+      if (s.live()) nativeBack();
+    };
+  };
+  draw();
+}
+
+
+/* Add or edit a vehicle. Type the plate and the rest can be filled from
+   it: only blank fields are touched, as on the site. */
+const VEH_GROUPS = [
+  ['Vehicle', [['plate_state', 'Plate state', 'state'], ['year', 'Year', 'text', '2019'], ['make', 'Make', 'text', 'Ford'], ['model', 'Model', 'text', 'Explorer'],
+    ['body_style', 'Body', 'bodyStyle'], ['color', 'Colour', 'vehColor'], ['secondary_color', 'Second colour', 'text', 'Trim or two-tone'], ['vin', 'VIN', 'text', '17 characters']]],
+  ['Registration', [['registered_owner', 'Owner', 'text', 'Defaults to you'], ['registration_status', 'Status', 'regStatus'], ['registration_expires', 'Expires', 'date']]],
+  ['Insurance', [['insurance_provider', 'Carrier', 'text', 'Palmetto Mutual'], ['insurance_policy', 'Policy', 'text'], ['insurance_status', 'Status', 'insStatus'], ['insurance_expires', 'Expires', 'date']]],
+  ['Other', [['lienholder', 'Lienholder', 'text', 'Bank or finance company'], ['usdot_number', 'USDOT', 'text', 'Commercial only'], ['gvwr', 'GVWR', 'text', 'Commercial only'],
+    ['is_commercial', 'Commercial vehicle', 'bool', 'CDL / CVE applies'], ['disability_placard', 'Disability placard', 'bool']]],
+];
+const VEH_KEYS = ['plate', ...VEH_GROUPS.flatMap(g => g[1].map(r => r[0])), 'notes'];
+function vehicleForm(s, id) {
+  const old = id ? findVehicle(id) : null;
+  if (id && !old) { nativeBack(); return; }
+  title(old ? 'Edit vehicle' : 'New vehicle');
+  const f = old ? Object.fromEntries(VEH_KEYS.map(k => [k, old[k] == null ? '' : old[k]]))
+    : { plate_state: 'SC', registration_status: 'Valid', insurance_status: 'Active', registered_owner: (((cache.get('record') || {}).profile || {}).display_name) || '', is_commercial: 0, disability_placard: 0 };
+  let problem = '', note = '', saving = false, filling = false;
+  const draw = () => {
+    show(`<div class="form"><label class="fr"><span>Plate</span><input data-f="plate" maxlength="16" placeholder="ABC1234" style="text-transform:uppercase" value="${esc(f.plate || '')}"></label>
+        <button class="cell action" id="fill" ${filling ? 'disabled' : ''}><span class="cb"><span class="ct">${filling ? 'Filling in…' : 'Fill in from the plate'}</span></span></button></div>
+      ${note ? `<p class="foot-note">${esc(note)}</p>` : ''}
+      ${VEH_GROUPS.map(([h, rows]) => `<h4>${esc(h)}</h4><div class="form">${formRows(rows, f)}</div>`).join('')}
+      <h4>Notes</h4><div class="form">${formRows([['notes', 'Notes', 'area', 'Modifications, damage, anything an officer would notice']], f)}</div>
+      ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
+      <button class="cta" id="save" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save vehicle'}</button>`);
+    const vin = $('[data-f="vin"]');
+    vin.maxLength = 17;
+    vin.oninput = () => { const c = vin.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17); if (c !== vin.value) vin.value = c; };
+    $('#fill').onclick = async () => {
+      readForm(f);
+      const plate = String(f.plate || '').trim();
+      if (plate.length < 2) { problem = 'Type the plate first. Everything else is filled from it.'; note = ''; draw(); $('[data-f="plate"]').focus(); return; }
+      filling = true; problem = ''; draw();
+      const r = await cad('civilian.php', 'vehicle_autofill', { plate });
+      if (!s.live()) return;
+      filling = false; readForm(f);
+      if (!r || !r.vehicle) { problem = cadErr(r, 'Could not fill that plate in.'); note = ''; draw(); return; }
+      let n = 0;
+      for (const [k, val] of Object.entries(r.vehicle)) {
+        if (!VEH_KEYS.includes(k) || k === 'plate' || k === 'is_commercial' || k === 'disability_placard') continue;
+        if (String(f[k] == null ? '' : f[k]).trim() !== '') continue;
+        if (val == null || String(val) === '') continue;
+        f[k] = String(val); n++;
+      }
+      const seen = (r.known_from_sightings || []).length;
+      note = n ? `Filled ${n} field${n === 1 ? '' : 's'}${seen ? ', ' + seen + ' from what officers have already logged' : ''}. Check it over and save.` : 'Everything was already filled in.';
+      draw();
+    };
+    $('#save').onclick = async () => {
+      readForm(f);
+      const v = {};
+      VEH_KEYS.forEach(k => { const x = f[k]; v[k] = k === 'is_commercial' || k === 'disability_placard' ? (Number(x) ? 1 : 0) : String(x == null ? '' : x).trim(); });
+      v.plate = v.plate.toUpperCase();
+      if (v.vin) v.vin = v.vin.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17);
+      if (!v.plate && !v.make && !v.model) { problem = 'Give the vehicle at least a plate, make or model.'; draw(); return; }
+      saving = true; problem = ''; draw();
+      const r = await cad('civilian.php', 'vehicle_save', { vehicle_id: old ? Number(old.id) : 0, vehicle: v }, true);
+      saving = false;
+      if (!r || !r.saved) { if (s.live()) { problem = r && r.code === 'identity_incomplete' ? (r.error || 'Finish your profile first.') : cadErr(r, 'Could not save the vehicle.'); draw(); } return; }
+      putVehicles(r);
+      if (!s.live()) return;
+      if (old) nativeBack(); else swap(vehicleView, r.vehicle_id);
+    };
+  };
+  draw();
+}
+
+/* Profile: your licence, your character, and the whole record behind it,
+   read and edited here. Switching or making characters is here too. */
+const PROF_GROUPS = [
+  ['Identity', [['display_name', 'Name on record', 'text', 'Full name'], ['first_name', 'First', 'text'], ['middle_name', 'Middle', 'text'], ['last_name', 'Last', 'text'],
+    ['suffix', 'Suffix', 'text', 'Jr, Sr, III'], ['known_aliases', 'Aliases', 'text'], ['dob', 'Date of birth', 'date'], ['sex', 'Sex', 'sex'], ['race', 'Race', 'race']]],
+  ['Contact', [['phone', 'Phone', 'text'], ['email_contact', 'Email', 'text'], ['address', 'Address', 'text', 'Street'], ['city', 'City', 'text'],
+    ['state', 'State', 'state'], ['zip', 'ZIP', 'text'], ['mailing_address', 'Mailing address', 'text', 'If different']]],
+  ['Driver licence', [['dl_number', 'Number', 'text'], ['dl_state', 'State', 'state'], ['dl_class', 'Class', 'dlClass'], ['dl_status', 'Status', 'dlStatus'],
+    ['dl_expires', 'Expires', 'date'], ['dl_endorsements', 'Endorsements', 'text'], ['dl_restrictions', 'Restrictions', 'text'], ['glasses', 'Corrective lenses', 'bool']]],
+  ['Description', [['height', 'Height', 'text', `5'10"`], ['weight', 'Weight', 'text', '170 lbs'], ['hair_color', 'Hair', 'hair'], ['eye_color', 'Eyes', 'eyes'],
+    ['build', 'Build', 'build'], ['complexion', 'Complexion', 'text'], ['facial_hair', 'Facial hair', 'text'], ['scars_marks_tattoos', 'Scars, marks, tattoos', 'area'],
+    ['blood_type', 'Blood type', 'blood'], ['medical_notes', 'Medical notes', 'area'], ['organ_donor', 'Organ donor', 'bool']]],
+  ['Background', [['occupation', 'Occupation', 'text'], ['employer', 'Employer', 'text'], ['emergency_contact_name', 'Emergency contact', 'text'],
+    ['emergency_contact_phone', 'Their phone', 'text'], ['ccw_permit', 'Concealed carry permit', 'bool'], ['ccw_permit_number', 'Permit number', 'text'],
+    ['ccw_permit_expires', 'Permit expires', 'date'], ['profile_notes', 'Notes', 'area']]],
+];
+const PROF_TEXT = PROF_GROUPS.flatMap(g => g[1]).filter(r => r[2] !== 'bool').map(r => r[0]);
+const PROF_BOOL = ['organ_donor', 'glasses', 'ccw_permit'];
+const shown = (k, v) => PROF_BOOL.includes(k) ? (Number(v) ? 'Yes' : '') : /dob|expires/.test(k) ? fmtDate(v) : v;
 
 async function profile(s) {
   title('Profile');
   if (!(await signedIn(s))) return;
-  cached(s, 'record', r => {
-    if (!r.signedIn) { show(failText(r)); return; }
-    const p = r.profile || {};
-    const rows = [['Roblox', p.roblox_username], ['Date of birth', p.dob], ['Address', p.address], ['Height', p.height], ['Weight', p.weight],
-      ['Hair', p.hair_color], ['Eyes', p.eye_color]].filter(x => x[1]);
-    show(`<div class="who">${r.avatar ? `<img src="${esc(r.avatar)}" alt="">` : ''}<div><b>${esc(p.display_name || r.name || '')}</b><span class="muted">Signed in with Discord</span></div></div>
-      ${rows.length ? `<div class="card"><dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>` : '<p class="muted">Your character details are not filled in yet.</p>'}
-      <button class="cta light" id="full">Edit on the full page</button>`);
-    $('#full').onclick = () => openWeb('#profile');
+  cached(s, 'prof', r => {
+    if (!r.profile) { show(failText(r)); return; }
+    const p = r.profile, idn = r.identity || {}, act = (r.personas || []).find(x => x.active);
+    const avatar = (cache.get('record') || {}).avatar || '';
+    show(`${licenceCard(p, avatar)}
+      ${idn.complete === false ? `<div class="banner">Link your Roblox account on the site before you save changes.
+          <button class="small-btn" id="link">Link on the site</button></div>` : ''}
+      <div class="list ic"><button class="cell" id="chars"><span class="ico" style="background:#636366">${SVG.person}</span>
+        <span class="cb"><span class="ct">Character</span><span class="cs">${esc((act && act.label) || p.display_name || 'Unnamed')}</span></span>
+        <span class="cv">${(r.personas || []).length > 1 ? esc((r.personas || []).length) : ''}</span>${chev}</button></div>
+      ${PROF_GROUPS.map(([h, rows]) => { const card = kvCard(rows.map(([k, l]) => [l, shown(k, p[k])])); return card ? `<h4>${esc(h)}</h4>${card}` : ''; }).join('')}
+      <button class="cta" id="edit">Edit profile</button>`);
+    $('#chars').onclick = () => go(characters);
+    $('#edit').onclick = () => go(profileForm);
+    const l = $('#link'); if (l) l.onclick = () => openWeb('#profile');
   });
+}
+/* The card an officer sees on a stop, in the site's colours. */
+function licenceCard(p, avatar) {
+  const flags = p.citation_flags || ((cache.get('citations') || {}).flags) || {};
+  const status = flags.dl_suspended ? 'Suspended' : p.dl_status || '';
+  const name = [p.last_name, [p.first_name, p.middle_name].filter(Boolean).join(' ')].filter(Boolean).join(', ') || p.display_name || '';
+  return `<div class="licence"><div class="lh"><img src="../assets/icon.png" alt=""><span>SCRP · DRIVER LICENSE</span><span>${esc(p.dl_state || 'SC')}</span></div>
+    <div class="lb"><span class="ph">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initialsOf(p.display_name))}</span>
+      <div><div class="nm">${esc(name.toUpperCase())}</div><dl>
+        ${[['DL', p.dl_number], ['DOB', fmtDate(p.dob)], ['CLASS', String(p.dl_class || '').split(' ')[0]], ['EXP', fmtDate(p.dl_expires)],
+           ['SEX', String(p.sex || '').charAt(0)], ['HGT', p.height], ['EYES', p.eye_color]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div></div>
+    ${status ? `<div class="st"><span class="tag ${/suspend|revoke|expire/i.test(status) ? 'hot' : ''}">${esc(status)}</span></div>` : ''}</div>`;
+}
+// After a change the profile, the record and the lists that hang off a name are fetched again.
+const refreshMe = () => Promise.all(['prof', 'record', 'vehicles', 'citations'].map(k => fetchRead(k)));
+
+function profileForm(s) {
+  title('Edit profile');
+  const p = (cache.get('prof') || {}).profile;
+  if (!p) { nativeBack(); return; }
+  const f = {}; [...PROF_TEXT, ...PROF_BOOL].forEach(k => { f[k] = p[k] == null ? '' : p[k]; });
+  let problem = '', note = '', saving = false, writing = false;
+  const filled = new Set();
+  const draw = () => {
+    show(`<div class="list"><button class="cell action" id="ai" ${writing ? 'disabled' : ''}><span class="cb"><span class="ct">${writing ? 'Writing…' : 'Fill in the blanks'}</span>
+        <span class="cs">Writes only the fields you left empty. Nothing is saved until you tap Save.</span></span></button></div>
+      ${note ? `<p class="foot-note">${esc(note)}</p>` : ''}
+      ${PROF_GROUPS.map(([h, rows]) => `<h4>${esc(h)}</h4><div class="form">${formRows(rows, f)}</div>`).join('')}
+      ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
+      <button class="cta" id="save" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save'}</button>`);
+    filled.forEach(k => { const el = $(`[data-f="${k}"]`); if (el) el.closest('.fr, .switch').classList.add('ai'); });
+    $('#ai').onclick = async () => {
+      readForm(f);
+      const draft = {}, blank = [];
+      PROF_TEXT.forEach(k => { const v = String(f[k] || '').trim(); if (v) draft[k] = v; else blank.push(k); });
+      if (!blank.length) { note = 'Nothing is blank, so there is nothing to fill in.'; draw(); return; }
+      writing = true; problem = ''; note = ''; draw();
+      const r = await cad('civilian.php', 'profile_ai_fill', { draft }, true);
+      if (!s.live()) return;
+      writing = false; readForm(f);
+      if (!r || r.success === false || !r.filled) { problem = cadErr(r, 'Could not write that. Try again in a moment.'); draw(); return; }
+      let n = 0;
+      for (const [k, v] of Object.entries(r.filled)) {
+        if (!blank.includes(k) || String(f[k] || '').trim() !== '' || v == null || String(v) === '') continue;
+        f[k] = String(v); filled.add(k); n++;
+      }
+      note = n ? `Filled ${n} blank field${n === 1 ? '' : 's'}. Change anything you like, then Save.` : 'Nothing came back to fill in. Try again in a moment.';
+      draw();
+    };
+    $('#save').onclick = async () => {
+      readForm(f);
+      const body = {};
+      PROF_TEXT.forEach(k => { body[k] = String(f[k] == null ? '' : f[k]).trim(); });
+      PROF_BOOL.forEach(k => { body[k] = Number(f[k]) ? 1 : 0; });
+      saving = true; problem = ''; draw();
+      const r = await cad('civilian.php', 'update', body, true);
+      saving = false;
+      if (!r || !r.updated) { if (s.live()) { problem = cadErr(r, 'Save failed.'); draw(); } return; }
+      await refreshMe();
+      if (s.live()) nativeBack();
+    };
+  };
+  draw();
+}
+
+/* Characters: the one you are playing is the profile. Switch, start a new
+   one (blank or a copy), or delete one you are not playing. */
+function characters(s) {
+  title('Characters');
+  let making = false, name = '', from = 'blank', armed = 0, working = false, problem = '';
+  const act = async (action, body) => {
+    working = true; problem = ''; draw();
+    const r = await cad('civilian.php', action, body, true);
+    working = false;
+    if (!r || r.success === false) { if (s.live()) { problem = cadErr(r, 'That did not work. Try again.'); draw(); } return false; }
+    const was = cache.get('prof') || {};
+    cache.set('prof', { ...was, personas: r.personas || was.personas, profile: r.profile || was.profile });
+    refreshMe().then(() => { if (s.live()) draw(); });
+    if (s.live()) draw();
+    return true;
+  };
+  const draw = () => {
+    const list = (cache.get('prof') || {}).personas || [];
+    show(`${list.length ? `<div class="list ic">${list.map(p => { const sum = p.summary || {};
+        return `<div class="cell"><span class="ico" style="background:hsl(${hueOf(p.id)} 45% 48%)">${esc(initialsOf(p.label))}</span>
+          <span class="cb"><span class="ct">${esc(p.label || 'Unnamed character')}</span><span class="cs">${[sum.occupation, sum.dob ? 'Born ' + fmtDate(sum.dob) : ''].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</span></span>
+          ${p.active ? '<span class="tag ok">Playing</span>' : `<button class="small-btn" data-use="${esc(p.id)}" ${working ? 'disabled' : ''}>Play</button>
+            <button class="small-btn warn" data-del="${esc(p.id)}" ${working ? 'disabled' : ''}>${armed === p.id ? 'Delete?' : 'Delete'}</button>`}</div>`; }).join('')}</div>
+        <p class="foot-note">Deleting a character removes everything saved on them. Citations and arrests written against that name stay on the record.</p>` : ''}
+      ${making ? `<h4>New character</h4><div class="form"><label class="fr"><span>Name</span><input id="nm" maxlength="80" placeholder="Their name" value="${esc(name)}"></label></div>
+          <fieldset style="margin-top:.8em"><legend>Start from</legend>
+            <label class="pick"><span>Blank</span><input type="radio" name="from" value="blank" ${from === 'blank' ? 'checked' : ''}></label>
+            ${list.map(p => `<label class="pick"><span>Copy ${esc(p.label || 'unnamed character')}${p.active ? ' <em>(current)</em>' : ''}</span><input type="radio" name="from" value="${esc(p.id)}" ${from === String(p.id) ? 'checked' : ''}></label>`).join('')}
+          </fieldset>
+          <p class="foot-note">The new character goes on the air straight away.</p>
+          <div class="row2"><button class="cta light" id="cancel">Cancel</button><button class="cta" id="create" ${working ? 'disabled' : ''}>${working ? 'Creating…' : 'Create'}</button></div>`
+        : `<button class="cta" id="new">New character</button>`}
+      ${problem ? `<p class="err">${esc(problem)}</p>` : ''}`);
+    $$('[data-use]').forEach(b => { b.onclick = () => act('persona_activate', { persona_id: Number(b.dataset.use) }); });
+    $$('[data-del]').forEach(b => { b.onclick = () => { const id = Number(b.dataset.del);
+      if (armed !== id) { armed = id; draw(); return; }
+      armed = 0; act('persona_delete', { persona_id: id }); }; });
+    const n = $('#new'); if (n) n.onclick = () => { making = true; draw(); $('#nm').focus(); };
+    if (making) {
+      $('#nm').oninput = e => { name = e.target.value; };
+      $$('[name="from"]').forEach(r => { r.onchange = () => { from = r.value; }; });
+      $('#cancel').onclick = () => { making = false; draw(); };
+      $('#create').onclick = async () => {
+        name = $('#nm').value.trim();
+        if (!name) { problem = 'Give them a name.'; draw(); return; }
+        const ok = await act('persona_create', from === 'blank' ? { name, copy: false } : { name, copy: true, copy_from: Number(from) || 0 });
+        if (ok && s.live()) { making = false; name = ''; from = 'blank'; draw(); }
+      };
+    }
+  };
+  draw();
+  if (!cache.get('prof')) fetchRead('prof').then(() => { if (s.live()) draw(); });
 }
 
 /* ── 911 ─────────────────────────────────────────────────────────
-   A text call, the same call the site places: the board answers it, or the
-   AI dispatcher when nobody is on. It keeps running while you use other
-   apps (a red bar on the home screen goes back to it). A voice call is the
-   site's own call screen, opened here in the phone with voice picked: it
-   needs the microphone, and the human dispatcher's audio runs there. */
+   The same call the site places, text or voice, all on the phone. A voice
+   call goes to the dispatcher on duty over the same audio line the site
+   uses; with nobody on, the AI dispatcher answers, by voice if you called
+   by voice. The call keeps running while you use other apps (a red bar on
+   the home screen goes back to it). */
 let call = null;          // {id, token, data, sending}
 let callTimer = null, ticking = false;
 let callMode = (() => { try { return localStorage.getItem('callMode') === 'voice' ? 'voice' : 'text'; } catch { return 'text'; } })();
 const myName = () => { const p = (cache.get('record') || {}).profile || {}; return p.display_name || (me && me.user && me.user.name) || ''; };
 
+// The voice side of a call: the dispatcher's line (Agora) or the AI's.
+const vc = { client: null, track: null, channel: '', ai: null, wanted: false, tried: false, muted: false, blocked: false, note: '', aiState: '', left: 0, since: 0 };
+
 async function call911(s) {
   title('911');
-  if (call) { stack.splice(stack.length - 1, 1, { draw: callChat, args: [] }); run(); return; }
+  if (call) { swapTo(callChat); return; }
   const f = { name: myName(), loc: '', msg: '', auto: false };
   let problem = '', busyCall = false, mic = true;
   const draw = () => {
     const d = cache.get('dispatch');
     const on = d && d.dispatcher_online === true;
-    const status = `<div class="card"><div class="t"><span>${!d ? 'Dispatch status unknown' : on ? 'Dispatch is on duty' : 'No dispatcher on duty'}</span>
-        <span class="dot" style="background:${on ? '#2f9e6a' : '#9aa3ad'}"></span></div>
-        <div class="s">${on ? 'A dispatcher will answer.' : 'The AI dispatcher answers. Roleplay only.'}</div></div>`;
-    const seg = `<div class="seg" role="tablist"><button data-m="text" class="${callMode === 'text' ? 'on' : ''}">Text</button><button data-m="voice" class="${callMode === 'voice' ? 'on' : ''}">Voice</button></div>`;
-    if (callMode === 'voice') {
-      show(`${seg}${status}
-        <div class="voice"><span class="mic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
-          <p>Talk to dispatch with your microphone. The call screen opens right here on the phone.</p></div>
-        ${mic ? '' : `<div class="banner">The phone isn't allowed to use your microphone. <button class="small-btn" id="micOn">Allow</button></div>`}
-        <div class="foot"><button class="cta" id="voice" ${mic ? '' : 'disabled'}><span>Call 911</span><span>›</span></button></div>`);
-    } else {
-      show(`${seg}${status}
-      <label class="field">Where are you? ${f.auto ? '<span class="tag on">IN GAME</span>' : ''}<input id="loc" maxlength="190" placeholder="Street, intersection or landmark" value="${esc(f.loc)}"></label>
-      <label class="field">What's happening? <textarea id="msg" rows="3" maxlength="1000" placeholder="Who, what, anyone hurt?">${esc(f.msg)}</textarea></label>
-      <label class="field">Your name <input id="name" maxlength="80" placeholder="Caller name" value="${esc(f.name)}"></label>
+    const voice = callMode === 'voice';
+    show(`<div class="seg" role="tablist"><button data-m="text" class="${!voice ? 'on' : ''}">Text</button><button data-m="voice" class="${voice ? 'on' : ''}">Voice</button></div>
+      <div class="list ic"><div class="cell"><span class="ico" style="background:${on ? '#34c759' : '#8e8e93'}">${voice ? SVG.mic : SVG.person}</span>
+        <span class="cb"><span class="ct">${!d ? 'Checking dispatch…' : on ? 'Dispatch is on duty' : 'No dispatcher on duty'}</span>
+        <span class="cs">${on ? (voice ? 'You talk to the dispatcher with your microphone.' : 'A dispatcher answers.') : (voice ? 'The AI dispatcher answers by voice. Roleplay only.' : 'The AI dispatcher answers. Roleplay only.')}</span></span></div></div>
+      ${voice && !mic ? `<div class="banner" style="margin-top:.7em">The phone is not allowed to use your microphone. <button class="small-btn" id="micOn">Allow</button></div>` : ''}
+      <h4>Where are you? ${f.auto ? '<span class="tag on" style="margin-left:.3em">In game</span>' : ''}</h4>
+      <div class="form"><label class="fr tall"><textarea id="loc" rows="1" maxlength="190" placeholder="Street, intersection or landmark">${esc(f.loc)}</textarea></label></div>
+      <h4>What's happening?</h4>
+      <div class="form"><label class="fr tall"><textarea id="msg" rows="3" maxlength="1000" placeholder="${voice ? 'Optional. You can say it on the call.' : 'Who, what, anyone hurt?'}">${esc(f.msg)}</textarea></label></div>
+      <h4>Your name</h4>
+      <div class="form"><label class="fr"><input id="name" maxlength="80" placeholder="Caller name" style="text-align:left;color:var(--label)" value="${esc(f.name)}"></label></div>
       ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-      <div class="foot"><button class="cta" id="dial" ${busyCall ? 'disabled' : ''}><span>${busyCall ? 'Connecting…' : 'Call 911'}</span><span>›</span></button></div>`);
-    }
+      <div class="foot"><button class="cta red" id="dial" ${busyCall || (voice && !mic) ? 'disabled' : ''}>${busyCall ? 'Connecting…' : voice ? 'Call 911' : 'Text 911'}</button></div>`);
     $$('[data-m]').forEach(b => { b.onclick = () => {
       if (b.dataset.m === callMode) return;
       keepForm(); callMode = b.dataset.m; problem = '';
       try { localStorage.setItem('callMode', callMode); } catch {}
       draw();
     }; });
-    if (callMode === 'voice') {
-      $('#voice').onclick = () => openWeb('#call-voice');
-      const allow = $('#micOn');
-      if (allow) allow.onclick = async () => { const st = await window.overlay.save({ phoneMic: true }); mic = !!(st && st.settings && st.settings.phoneMic); if (s.live()) draw(); };
-      return;
-    }
-    const keep = () => { f.loc = $('#loc').value; f.msg = $('#msg').value; f.name = $('#name').value; };
+    const allow = $('#micOn');
+    if (allow) allow.onclick = async () => { const st = await window.overlay.save({ phoneMic: true }); mic = !!(st && st.settings && st.settings.phoneMic); if (s.live()) { keepForm(); draw(); } };
     $('#loc').oninput = () => { f.auto = false; };
     $('#dial').onclick = async () => {
-      keep();
-      if (!f.loc.trim() && !f.msg.trim()) { problem = 'Say where you are, what is happening, or both.'; draw(); return; }
+      keepForm();
+      const voice = callMode === 'voice';
+      if (!voice && !f.loc.trim() && !f.msg.trim()) { problem = 'Say where you are, what is happening, or both.'; draw(); return; }
       busyCall = true; problem = ''; draw();
-      const r = await cad('calls911.php', 'submit', { call_type: 'text', caller_name: f.name.trim() || 'Unknown Caller', location_text: f.loc.trim(), message: f.msg.trim() }, true);
+      const body = { call_type: 'text', caller_name: f.name.trim() || 'Unknown Caller', location_text: f.loc.trim(), message: f.msg.trim() };
+      let note = '';
+      if (voice) {
+        const d = await fetchRead('dispatch');
+        if (d && d.dispatcher_online === true) {
+          const channel = await joinDispatchVoice();
+          if (channel) { body.call_type = 'audio'; body.peer_id = channel; }
+          else note = 'The voice line to dispatch did not connect, so this call is by text.';
+        }
+      }
+      const r = await cad('calls911.php', 'submit', body, true);
       busyCall = false;
-      if (!s.live()) { if (r && r.id) startCall(r); return; }
-      if (!r || !r.id) { problem = r && r.offline ? ERRORS.network : "Couldn't reach dispatch. Try again."; draw(); return; }
-      startCall(r);
-      stack.splice(stack.length - 1, 1, { draw: callChat, args: [] });
-      run();
+      if (!r || !r.id) {
+        await leaveAgora();
+        if (s.live()) { problem = r && r.offline ? ERRORS.network : "Couldn't reach dispatch. Try again."; draw(); }
+        return;
+      }
+      startCall(r, { voiceWanted: voice, note });
+      if (s.live()) swapTo(callChat);
     };
   };
   draw();
   window.overlay.state().then(st => { const m = !(st && st.settings && st.settings.phoneMic === false); if (s.live() && m !== mic) { mic = m; keepForm(); draw(); } });
   // Where you are in game, filled in unless you have typed your own.
-  if (!cache.get('dispatch')) fetchRead('dispatch').then(() => { if (s.live() && !busyCall) { keepForm(); draw(); } });
+  fetchRead('dispatch').then(() => { if (s.live() && !busyCall) { keepForm(); draw(); } });
   if (me && me.signedIn) {
     const r = await cad('calls911.php', 'my_location', {}, true);
     const loc = String((r && r.location) || '').trim();
@@ -548,11 +1101,148 @@ async function call911(s) {
   }
   function keepForm() { const g = id => $('#' + id); if (g('loc')) { f.loc = g('loc').value; f.msg = g('msg').value; f.name = g('name').value; } }
 }
+const swapTo = draw => { stack.splice(stack.length - 1, 1, { draw, args: [] }); run(); };
 
-function startCall(r) {
+/* The dispatcher's audio line, the same one the site joins (Agora). The
+   SDK is bundled with the app; only the call itself goes over the network. */
+let agoraLoad = null;
+function loadAgora() {
+  if (window.AgoraRTC) return Promise.resolve(window.AgoraRTC);
+  agoraLoad = agoraLoad || new Promise((ok, no) => {
+    const el = document.createElement('script');
+    el.src = 'vendor/AgoraRTC_N-4.24.10.js';
+    el.onload = () => { try { window.AgoraRTC.setLogLevel(3); } catch {} ok(window.AgoraRTC); };
+    el.onerror = () => { agoraLoad = null; no(new Error('voice library')); };
+    document.head.append(el);
+  });
+  return agoraLoad;
+}
+async function agoraToken(channel) {
+  const r = await cad('agora_rtc_token.php', '', { channel });
+  if (!r || !r.token) throw new Error((r && r.error) || 'token');
+  return r;
+}
+async function joinDispatchVoice() {
+  try {
+    const AgoraRTC = await loadAgora();
+    await leaveAgora();
+    const channel = `911-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const cfg = await agoraToken(channel);
+    const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+    vc.client = client; vc.channel = channel;
+    client.on('user-published', async (user, kind) => {
+      await client.subscribe(user, kind);
+      if (kind !== 'audio' || !user.audioTrack) return;
+      user.audioTrack.play();
+      vc.remote = new MediaStream([user.audioTrack.getMediaStreamTrack()]);
+      vc.since = vc.since || Date.now();
+      redrawCall();
+    });
+    client.on('user-left', () => { vc.remote = null; vc.note = 'Dispatch left the line.'; redrawCall(); });
+    // The token lasts an hour; a long call gets a fresh one rather than dropping.
+    client.on('token-privilege-will-expire', async () => { try { await client.renewToken((await agoraToken(channel)).token); } catch {} });
+    client.on('token-privilege-did-expire', async () => { try { const c = await agoraToken(channel); await client.join(c.app_id, channel, c.token, c.uid == null ? null : c.uid); } catch {} });
+    await client.join(cfg.app_id, channel, cfg.token, cfg.uid == null ? null : cfg.uid);
+    vc.track = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
+    await client.publish([vc.track]);
+    vc.muted = false;
+    return channel;
+  } catch {
+    await leaveAgora();
+    return null;
+  }
+}
+async function leaveAgora() {
+  const { client, track } = vc;
+  vc.client = null; vc.track = null; vc.remote = null; vc.channel = '';
+  if (track) { try { track.stop(); } catch {} try { track.close(); } catch {} }
+  if (client) { try { await client.leave(); } catch {} }
+}
+
+/* The AI dispatcher by voice: the site's own voice client (voice911.js). */
+const VOICE_PICK = ['ash', 'marin', 'cedar', 'alloy', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'];
+function aiVoiceName(v) {
+  const offered = v && Array.isArray(v.voices) && v.voices.length ? v.voices : VOICE_PICK;
+  let saved = ''; try { saved = localStorage.getItem('civ_911_voice') || ''; } catch {}
+  return offered.includes(saved) ? saved : offered.includes('ash') ? 'ash' : offered[0];
+}
+function startAIVoice() {
+  const c = call && call.data;
+  if (!c || !c.ai_handling || (vc.ai && vc.ai.busy) || vc.tried) return;
+  vc.tried = true;
+  if (!c.ai_voice || !c.ai_voice.can_start) { vc.wanted = false; vc.note = 'AI voice is not available right now. Carry on by text.'; redrawCall(); return; }
+  const access = callAccess(), id = call.id;
+  vc.ai = make911Voice({
+    voice: aiVoiceName(c.ai_voice),
+    request: b => { const { action, ...rest } = b; return cad('calls911_voice.php', action, rest, true); },
+    audio: document.getElementById('voiceOut'),
+    onBlocked: blocked => { vc.blocked = blocked; redrawCall(); },
+    onChange: st => {
+      if (!call || call.id !== id) return;
+      vc.left = st.remaining_seconds;
+      if (st.note) vc.note = st.note;
+      if (st.status !== vc.aiState) { vc.aiState = st.status; if (st.status === 'active') vc.since = Date.now(); redrawCall(); } else voiceTick();
+    },
+    onText: note => { if (!call || call.id !== id) return; vc.wanted = false; vc.note = note; pollCall(); },
+  }, c.ai_voice.transport);
+  vc.muted = false;
+  void vc.ai.start(access);
+}
+const aiBusy = () => !!(vc.ai && vc.ai.busy);
+const onVoice = () => !!vc.client || aiBusy();
+function setMute(m) {
+  vc.muted = m;
+  if (vc.track) { try { vc.track.setMuted ? vc.track.setMuted(m) : vc.track.setEnabled(!m); } catch {} }
+  if (vc.ai && vc.ai.stream) vc.ai.stream.getAudioTracks().forEach(t => { t.enabled = !m; });
+}
+async function stopVoice() {
+  if (aiBusy()) void vc.ai.stop('Call ended.', false);
+  await leaveAgora();
+  stopMeter();
+}
+
+/* A level meter: the louder of you and dispatch, so you can see the line is live. */
+let meter = null;
+function startMeter() {
+  const streams = [vc.track && new MediaStream([vc.track.getMediaStreamTrack()]), vc.remote, vc.ai && vc.ai.stream, vc.ai && vc.ai.remote].filter(Boolean);
+  const key = streams.map(x => x.id).join();
+  if (meter && meter.key === key) return;
+  stopMeter();
+  if (!streams.length) return;
+  try {
+    const ctx = new AudioContext();
+    const nodes = streams.map(st => { const a = ctx.createAnalyser(); a.fftSize = 256; ctx.createMediaStreamSource(st).connect(a); return a; });
+    const buf = new Uint8Array(128);
+    const loop = () => {
+      if (!meter) return;
+      let peak = 0;
+      nodes.forEach(a => { a.getByteTimeDomainData(buf); for (const v of buf) peak = Math.max(peak, Math.abs(v - 128) / 128); });
+      $$('#lvl i').forEach((b, i) => { const w = 1 - Math.abs(i - 4) / 5; b.style.height = Math.round(18 + Math.min(1, peak * 2.6) * 82 * w * (.75 + Math.random() * .25)) + '%'; });
+      meter.raf = requestAnimationFrame(loop);
+    };
+    meter = { ctx, key, raf: requestAnimationFrame(loop) };
+  } catch { meter = null; }
+}
+function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); try { meter.ctx.close(); } catch {} meter = null; }
+const mmss = sec => `${Math.floor(sec / 60)}:${String(Math.max(0, sec) % 60).padStart(2, '0')}`;
+function voiceText() {
+  const c = (call && call.data) || {};
+  if (aiBusy()) return vc.aiState === 'active' ? `${mmss(vc.left)} left on voice` : 'Connecting…';
+  if (vc.client) return c.status === 'pending' || !c.status ? 'Calling…' : vc.since ? mmss(Math.round((Date.now() - vc.since) / 1000)) : 'Connected';
+  return '';
+}
+function voiceTick() { const el = document.getElementById('vst'); if (el && call && onVoice()) el.textContent = voiceText(); }
+setInterval(voiceTick, 1000);
+const redrawCall = () => { homeBar(); if (call && document.body.classList.contains('native') && stack.length && stack[stack.length - 1].draw === callChat) drawChat(); };
+
+
+function startCall(r, o) {
+  o = o || {};
   call = { id: r.id, token: r.call_token, data: r.call || null };
+  Object.assign(vc, { wanted: !!o.voiceWanted, tried: false, note: o.note || '', aiState: '', blocked: false, since: 0, ai: null });
   clearInterval(callTimer);
   callTimer = setInterval(pollCall, 3000);
+  if (r.call) applyCall(r.call);
   pollCall();
   homeBar();
 }
@@ -564,7 +1254,8 @@ async function pollCall() {
   if (!call || call.id !== id || !r || !r.call) return;
   applyCall(r.call);
   // With nobody on the board the AI dispatcher answers; it is asked each time, as the site does.
-  if (call && r.call.ai_handling && !ticking) {
+  // Not while it is talking by voice, or about to: two answers at once would cross.
+  if (call && call.data && call.data.ai_handling && !ticking && !aiBusy() && !(vc.wanted && !vc.tried)) {
     ticking = true;
     const t = await cad('calls911.php', 'ai_tick', callAccess(), true);
     ticking = false;
@@ -576,30 +1267,40 @@ function applyCall(c) {
   const changed = JSON.stringify(call.data) !== JSON.stringify(c);
   call.data = c;
   if (c.status === 'closed') { endCall(false); return; }
-  if (changed && document.body.classList.contains('native') && stack.length && stack[stack.length - 1].draw === callChat) drawChat();
+  // A person on the board took the call over from the AI.
+  if (!c.ai_handling && c.status !== 'pending' && aiBusy()) { vc.wanted = false; void vc.ai.stop('A dispatcher has taken over. Carry on by text.', false); vc.note = 'A dispatcher has taken over. Carry on by text.'; }
+  // The board turned a voice call into a text one.
+  if (c.call_type === 'text' && vc.client) { leaveAgora(); vc.note = vc.note || 'Dispatch moved this call to text.'; }
+  if (vc.ai) vc.ai.sync(c.ai_voice);
+  if (c.ai_handling && vc.wanted && !vc.tried) startAIVoice();
+  if (changed) redrawCall();
 }
 async function endCall(hangUp) {
   const was = call;
+  await stopVoice();
   if (hangUp && was) await cad('calls911.php', 'close', callAccess(), true);
   call = null;
   clearInterval(callTimer); callTimer = null;
   homeBar();
   if (was && document.body.classList.contains('native') && stack.length && stack[stack.length - 1].draw === callChat) {
-    show(`<div class="note"><h3>Call ended</h3><p>Call #${esc(was.id)}${hangUp ? '' : ' was closed by dispatch'}.</p></div>
-      <button class="cta" id="again"><span>New call</span><span>›</span></button>`);
-    $('#again').onclick = () => { stack.splice(stack.length - 1, 1, { draw: call911, args: [] }); run(); };
+    show(`<div class="hero"><span class="big" style="background:#8e8e93">${SVG.hang}</span><b>Call ended</b><span>Call #${esc(was.id)}${hangUp ? '' : ' was closed by dispatch'}</span></div>
+      <button class="cta" id="again">New call</button>`);
+    $('#again').onclick = () => swapTo(call911);
   }
 }
 
 function callChat(s) {
   title('911');
-  if (!call) { stack.splice(stack.length - 1, 1, { draw: call911, args: [] }); run(); return; }
+  if (!call) { swapTo(call911); return; }
   drawChat();
 }
+callChat.plain = true;
 function drawChat() {
   const c = call.data || {};
-  const who = c.ai_handling ? 'AI dispatcher' : c.status === 'pending' || !c.status ? 'Waiting for dispatch' : String(c.dispatcher_id || 'Dispatch');
+  const ai = !!c.ai_handling, pending = c.status === 'pending' || !c.status;
+  const who = ai ? 'AI dispatcher' : pending ? 'Calling 911' : String(c.dispatcher_id || 'Dispatch');
   const typed = $('#reply') ? $('#reply').value : '';
+  const voice = onVoice();
   const msgs = (c.messages || []).map(m => {
     let kind = m.sender_type || 'system', text = String(m.message || '');
     if (kind === 'officer') kind = 'dispatcher';
@@ -610,15 +1311,31 @@ function drawChat() {
     }
     return `<div class="bubble ${kind === 'civilian' ? 'me' : ''}">${kind !== 'civilian' ? `<small>${esc(m.sender_name || 'Dispatch')}</small>` : ''}${esc(text)}</div>`;
   }).join('');
-  show(`<div class="callhead"><b>Call #${esc(call.id)}</b><span>${esc(who)}</span></div>
-    ${c.ai_handling ? '<p class="muted" style="margin:.3em 0">No dispatcher is on, so the AI dispatcher is answering. Roleplay only.</p>' : ''}
-    <div class="chat">${msgs || '<p class="muted">Connecting you to dispatch…</p>'}</div>
-    <div class="foot"><div class="compose"><input id="reply" maxlength="500" placeholder="Message" value="${esc(typed)}"><button class="small-btn" id="send">Send</button></div>
-      <button class="cta" id="hang"><span>End call</span><span>✕</span></button></div>`);
-  scr.scrollTop = scr.scrollHeight;
+  const handling = ai ? (c.ai_status === 'unavailable' ? 'AI busy, your messages are saved' : { dispatcher_deferred: 'The dispatcher handed this to the AI', unanswered: 'No dispatcher answered' }[c.ai_reason] || 'No dispatcher on duty')
+    : pending ? 'Waiting for dispatch. The AI answers after 30 seconds.' : 'Dispatcher';
+  const initials = ai ? 'AI' : pending ? '911' : initialsOf(who);
+  const relayed = c.ai_voice && c.ai_voice.transport === 'websocket';
+  show(`<div class="incall ${ai ? 'ai' : 'live'}"><span class="who">${esc(initials)}</span><b>${esc(who)}</b>
+      <span class="st" id="vst">${esc(voice ? voiceText() : `Call #${call.id} · ${handling}`)}</span>
+      ${voice ? `<div class="lvl" id="lvl">${'<i></i>'.repeat(9)}</div>` : ''}
+      ${vc.blocked ? '<button class="small-btn" id="unblock">Tap to hear dispatch</button>' : ''}
+      <div class="btns">
+        ${voice ? `<button class="cbtn ${vc.muted ? 'on' : ''}" id="mute"><i>${vc.muted ? SVG.micOff : SVG.mic}</i>${vc.muted ? 'Unmute' : 'Mute'}</button>` : ''}
+        ${aiBusy() ? `<button class="cbtn" id="totext"><i>${SVG.person}</i>Text</button>` : ''}
+        <button class="cbtn end" id="hang"><i>${SVG.hang}</i>End</button></div>
+      ${vc.note ? `<p class="why">${esc(vc.note)}</p>` : ''}
+      ${ai && voice ? `<p class="why">AI voice is generated, not a human dispatcher. Audio is processed by ${relayed ? 'xAI' : 'OpenAI'}; completed transcripts are saved in CAD.</p>` : ''}</div>
+    <h4>${voice ? 'Transcript' : 'Messages'}</h4>
+    <div class="chat">${msgs || `<p class="empty">${voice ? 'What is said shows up here.' : 'Connecting you to dispatch…'}</p>`}</div>
+    <div class="foot"><div class="compose"><input id="reply" maxlength="500" placeholder="${voice ? 'Mic trouble? Type here' : 'Message'}" value="${esc(typed)}"><button class="small-btn" id="send" aria-label="Send">Send</button></div></div>`);
+  if (voice) startMeter(); else stopMeter();
+  const chat = $('.chat'); if (chat && chat.lastElementChild) chat.lastElementChild.scrollIntoView({ block: 'nearest' });
   const send = async () => {
     const box = $('#reply'), text = box.value.trim();
     if (!text || call.sending) return;
+    // While the AI talks, typed words join the same conversation.
+    if (aiBusy() && typeof vc.ai.sendText === 'function' && vc.ai.sendText(text)) { box.value = ''; setTimeout(pollCall, 1500); return; }
+    if (aiBusy()) { vc.wanted = false; void vc.ai.stop(); }   // otherwise text ends AI voice, so two replies never cross
     call.sending = true;
     const r = await cad('calls911.php', 'send_message', { ...callAccess(), sender_type: 'civilian', sender_name: myName() || 'Caller', message: text }, true);
     if (call) call.sending = false;
@@ -629,9 +1346,13 @@ function drawChat() {
   $('#send').onclick = send;
   $('#reply').onkeydown = e => { if (e.key === 'Enter') send(); };
   $('#hang').onclick = () => endCall(true);
-  $('#reply').focus();
+  const m = $('#mute'); if (m) m.onclick = () => { setMute(!vc.muted); drawChat(); };
+  const t = $('#totext'); if (t) t.onclick = () => { vc.wanted = false; void vc.ai.stop(); };
+  const u = $('#unblock'); if (u) u.onclick = async () => { if (vc.ai && await vc.ai.resume()) { vc.blocked = false; drawChat(); } };
+  if (!voice) $('#reply').focus();
 }
 
+/* A call in progress shows on the home screen, a tap from going back. */
 /* A call in progress shows on the home screen, a tap from going back. */
 function homeBar() {
   let bar = document.getElementById('callBar');
@@ -642,26 +1363,52 @@ function homeBar() {
     bar.onclick = () => open(apps.find(a => a.id === 'call') || { id: 'call', name: '911' });
     document.getElementById('home').append(bar);
   }
-  bar.textContent = '911 call in progress · tap to return';
+  bar.textContent = (onVoice() ? '911 voice call' : '911 call') + ' · tap to return';
 }
 
 /* ── Tips ────────────────────────────────────────────────────────── */
 const PRIORITIES = { 3: ['Routine', 'No immediate danger'], 2: ['Soon', 'Needs attention soon'], 1: ['Urgent', 'Happening right now'] };
 const TIP_MORE = ['subject', 'plate', 'location', 'when', 'caseRef'];
 const TIP_DONE = ['closed', 'unfounded'];
+const TIP_PHOTOS = 6;
+function shrinkImage(file) {
+  return new Promise(done => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); done(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); done(''); };
+    img.src = url;
+  });
+}
 
 async function tips(s, caseRef) {
   title('Tips');
   const signed = await signedIn(s, true);
   if (!s.live()) return;
-  const f = { category: '', priority: '3', subject: '', plate: '', location: '', when: '', caseRef: caseRef || '', narrative: '', anon: !signed, more: !!caseRef };
+  const f = { category: '', priority: '3', subject: '', plate: '', location: '', when: '', caseRef: caseRef || '', narrative: '', link: '', anon: !signed, more: !!caseRef };
+  const shots = [];
   let problem = '';
+  // Photos are shrunk here (a game screenshot is several MB) and sent with the tip.
+  const addFiles = async files => {
+    for (const file of files) {
+      if (shots.length >= TIP_PHOTOS || !/^image\//.test(file.type)) continue;
+      const data = await shrinkImage(file);
+      if (data) shots.push({ file_name: (file.name || 'screenshot').replace(/\.\w+$/, '') + '.jpg', data_url: data });
+    }
+    if (s.live()) { keep(); draw(); }
+  };
+  scr.onpaste = e => { if (!s.live()) return; const files = Array.from((e.clipboardData && e.clipboardData.files) || []); if (files.length) { e.preventDefault(); addFiles(files); } };
   const draw = () => {
     const cats = (cache.get('tipCats') || {}).categories || { other: 'Other' };
     if (!f.category || !cats[f.category]) f.category = Object.keys(cats)[0];
     const mine = (cache.get('tips') || {}).tips || [];
-    show(`${signed ? `<button class="card" id="mine"><div class="t"><span>My tips</span><span class="tag">${mine.length}</span></div>
-        <div class="s">${mine.filter(t => !TIP_DONE.includes(t.status)).length} open · replies from investigators</div></button>` : ''}
+    show(`${signed ? `<div class="list"><button class="cell" id="mine"><span class="cb"><span class="ct">My tips</span>
+        <span class="cs">${mine.filter(t => !TIP_DONE.includes(t.status)).length} open · replies from investigators</span></span><span class="cv">${mine.length}</span>${chev}</button></div>` : ''}
       <h4>New tip</h4>
       <label class="field">What is it about? <select id="category">${Object.entries(cats).map(([k, v]) => `<option value="${esc(k)}" ${k === f.category ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <div class="field">How urgent?<div class="seg">${Object.entries(PRIORITIES).reverse().map(([k, v]) => `<button data-p="${k}" class="${k === f.priority ? 'on' + (k === '1' ? ' hot' : '') : ''}">${esc(v[0])}</button>`).join('')}</div>
@@ -672,15 +1419,22 @@ async function tips(s, caseRef) {
         <label class="field">Plate <input id="plate" maxlength="12" value="${esc(f.plate)}"></label>
         <label class="field">Where? <input id="location" maxlength="190" value="${esc(f.location)}"></label>
         <label class="field">When? <input id="when" maxlength="80" placeholder="About 10 minutes ago" value="${esc(f.when)}"></label>
-        <label class="field">Case number <input id="caseRef" maxlength="40" placeholder="CIU-2026-0014" value="${esc(f.caseRef)}"></label>
-        <button class="link" id="full">Have photos? Add them on the full page ›</button></details>
+        <label class="field">Case number <input id="caseRef" maxlength="40" placeholder="CIU-2026-0014" value="${esc(f.caseRef)}"></label></details>
+      <h4>Photos and video</h4>
+      <div class="card"><div class="shots">${shots.map((p, i) => `<span class="shot"><img src="${esc(p.data_url)}" alt=""><button data-drop="${i}" aria-label="Remove">✕</button></span>`).join('')}
+          ${shots.length < TIP_PHOTOS ? '<button class="add" id="addShot">Add</button>' : ''}</div>
+        <small class="hint">${shots.length ? `${shots.length} of ${TIP_PHOTOS}.` : `Up to ${TIP_PHOTOS} photos. You can paste a screenshot too.`}</small>
+        <label class="field" style="margin-top:.6em">Video or link <input id="link" maxlength="500" placeholder="https://" value="${esc(f.link)}"></label></div>
+      <input type="file" id="pick" accept="image/*" multiple hidden>
       <label class="switch"><span>File anonymously<small>${signed ? 'Your name is not attached to it.' : 'Sign in to follow replies here.'}</small></span>
         <input type="checkbox" id="anon" ${f.anon ? 'checked' : ''} ${signed ? '' : 'disabled'}><i></i></label>
       ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-      <div class="foot"><button class="cta" id="send"><span>Submit tip</span><span>›</span></button></div>`);
+      <div class="foot"><button class="cta" id="send">Submit tip</button></div>`);
     const mineBtn = $('#mine');
     if (mineBtn) mineBtn.onclick = () => go(myTips);
-    $('#full').onclick = () => openWeb('#tips');
+    $('#addShot') && ($('#addShot').onclick = () => $('#pick').click());
+    $('#pick').onchange = e => { const l = Array.from(e.target.files || []); e.target.value = ''; addFiles(l); };
+    $$('[data-drop]').forEach(b => { b.onclick = () => { keep(); shots.splice(Number(b.dataset.drop), 1); draw(); }; });
     $('#more').ontoggle = () => { f.more = $('#more').open; };
     $$('[data-p]').forEach(b => { b.onclick = () => { keep(); f.priority = b.dataset.p; draw(); }; });
     $('#send').onclick = async () => {
@@ -689,8 +1443,9 @@ async function tips(s, caseRef) {
       if (f.narrative.trim().length < 15) { problem = 'Tell them what happened. A sentence or two at least.'; draw(); return; }
       $('#send').disabled = true;
       const r = await cad('tips.php', 'submit', { category: f.category, priority: Number(f.priority) || 3, subject_name: f.subject.trim(), subject_desc: '',
-        vehicle_plate: f.plate.trim().toUpperCase(), vehicle_desc: '', location: f.location.trim(), occurred_at: f.when.trim(), evidence_url: '',
-        case_ref: f.caseRef.trim().toUpperCase(), narrative: f.narrative.trim(), anonymous: f.anon ? 1 : 0, tipster_name: f.anon ? undefined : myName(), attachments: [] }, true);
+        vehicle_plate: f.plate.trim().toUpperCase(), vehicle_desc: '', location: f.location.trim(), occurred_at: f.when.trim(), evidence_url: f.link.trim(),
+        case_ref: f.caseRef.trim().toUpperCase(), narrative: f.narrative.trim(), anonymous: f.anon ? 1 : 0, tipster_name: f.anon ? undefined : myName(),
+        attachments: [...shots.map(p => ({ kind: 'image', ...p })), ...(f.link.trim() ? [{ kind: 'link', link_url: f.link.trim() }] : [])] }, true);
       if (!s.live()) return;
       if (!r || !r.filed) { problem = (r && r.error) || "Couldn't file the tip. Try again."; draw(); return; }
       cache.delete('tips');
@@ -703,14 +1458,14 @@ async function tips(s, caseRef) {
   if (signed && !cache.get('tips')) later.push(fetchRead('tips'));
   if (later.length) Promise.all(later).then(() => { if (s.live()) { keep(); draw(); } });
   function keep() {
-    for (const k of ['category', 'narrative', ...TIP_MORE]) { const el = $('#' + k); if (el) f[k] = el.value; }
+    for (const k of ['category', 'narrative', 'link', ...TIP_MORE]) { const el = $('#' + k); if (el) f[k] = el.value; }
     const a = $('#anon'); if (a && signed) f.anon = a.checked;
   }
 }
 function tipFiled(s, r) {
   show(`<div class="note"><h3>Tip ${esc(r.tip_ref)} filed</h3><p>Investigators have it. Keep this receipt code: it is the only way to check on an anonymous tip.</p></div>
     <div class="card" style="text-align:center"><b style="font-family:Consolas,monospace">${esc(r.tip_ref)} · ${esc(r.tip_token)}</b></div>
-    <button class="cta" id="mine"><span>My tips</span><span>›</span></button>`);
+    <button class="cta" id="mine">My tips</button>`);
   $('#mine').onclick = () => { stack.splice(stack.length - 1, 1, { draw: myTips, args: [] }); run(); };
 }
 async function myTips(s) {
@@ -718,10 +1473,10 @@ async function myTips(s) {
   if (!(await signedIn(s))) return;
   cached(s, 'tips', r => {
     const list = r.tips || [];
-    show(list.map((t, i) => `<button class="card" data-i="${i}"><div class="t"><span>${esc(t.tip_ref)} · ${esc(t.category_label || 'Tip')}</span>
-        ${t.is_bolo ? '<span class="tag hot">BOLO</span>' : ''}<span class="tag ${TIP_DONE.includes(t.status) ? '' : 'on'}">${esc(String(t.status_label || t.status).toUpperCase())}</span></div>
-        <div class="s">${esc(day(t.created_at))}${(t.messages || []).length ? ' · ' + t.messages.length + ' in thread' : ''}</div></button>`).join('')
-      || '<p class="note">No tips filed from this account yet.</p>');
+    show(list.length ? `<div class="list">${list.map((t, i) => `<button class="cell" data-i="${i}"><span class="cb"><span class="ct">${esc(t.category_label || 'Tip')}</span>
+        <span class="cs">${[t.tip_ref, day(t.created_at), (t.messages || []).length ? t.messages.length + ' in thread' : ''].filter(Boolean).map(esc).join(' · ')}</span></span>
+        ${t.is_bolo ? '<span class="tag hot">BOLO</span>' : ''}<span class="tag ${TIP_DONE.includes(t.status) ? '' : 'on'}">${esc(t.status_label || t.status)}</span>${chev}</button>`).join('')}</div>`
+      : '<p class="empty">No tips filed from this account yet.</p>');
     $$('[data-i]').forEach(el => { el.onclick = () => go(tipThread, list[Number(el.dataset.i)].id); });
   });
 }
@@ -766,7 +1521,7 @@ async function warrants(s) {
         <dt>Active warrants</dt><dd>${e.board_count == null ? '—' : esc(e.board_count)}</dd>
         <dt>Room on the board</dt><dd>${openings == null ? '—' : esc(openings)}</dd>
         <dt>How long it runs</dt><dd>${e.duration_days ? esc(e.duration_days * 24) + ' hours' : '—'}</dd></dl></div>
-      ${e.eligible ? '<button class="cta" id="new"><span>Request a warrant</span><span>›</span></button>' : e.reason ? `<div class="banner">${esc(e.reason)}</div>` : ''}
+      ${e.eligible ? '<button class="cta" id="new">Request a warrant</button>' : e.reason ? `<div class="banner">${esc(e.reason)}</div>` : ''}
       <h4>Your requests</h4>
       ${list.map(w => `<div class="card"><div class="t"><span>${esc(w.request_ref)} · ${esc(w.subject_name)}${w.is_self_request ? ' (self)' : ''}</span>
           <span class="tag ${w.status === 'approved' ? 'hot' : w.status === 'pending' ? 'on' : ''}">${esc(String(w.status_label || w.status).toUpperCase())}</span></div>
@@ -801,7 +1556,7 @@ async function warrantForm(s, e) {
       <label class="field">Last seen <small>(optional)</small><input id="seen" maxlength="190" value="${esc(f.seen)}"></label>
       <label class="field">What happened <small>(optional)</small><textarea id="narrative" rows="3" maxlength="2000">${esc(f.narrative)}</textarea></label>
       ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-      <button class="cta" id="send"><span>Send approval request</span><span>›</span></button>`);
+      <button class="cta" id="send">Send approval request</button>`);
     $('#q').oninput = () => { clearTimeout(timer2); timer2 = setTimeout(() => { keep(); load(); }, 300); };
     $('#send').onclick = async () => {
       keep();
@@ -835,7 +1590,7 @@ function cases(s, ref) {
   const draw = (d) => {
     const c = d && d.case;
     show(`<label class="field">Case number <input id="num" maxlength="40" placeholder="CIU-2026-0014" value="${esc(num)}"></label>
-      <button class="cta" id="look"><span>Look up case</span><span>›</span></button>
+      <button class="cta" id="look">Look up case</button>
       ${note ? `<p class="${d === null ? 'err' : 'muted'}">${esc(note)}</p>` : ''}
       ${c ? `<div class="card" style="margin-top:.8em"><div class="t"><span>${esc(c.title || 'Case')}</span>${c.status_label ? `<span class="tag on">${esc(String(c.status_label).toUpperCase())}</span>` : ''}</div>
           <dl class="kv" style="margin-top:.4em">${[['Case number', c.case_ref], ['Agency', d.department], ['Unit', c.unit_label], ['Offense', c.offense_type], ['Occurred', c.occurred_at]]
@@ -869,35 +1624,97 @@ async function firearms(s) {
   if (!(await signedIn(s))) return;
   cached(s, 'guns', r => {
     const list = r.firearms || [];
-    show(`<button class="cta" id="new"><span>Check out a firearm</span><span>›</span></button>
-      <h4>Your serials · ${list.length}</h4>
-      ${list.map((g, i) => `<button class="card" data-i="${i}"><div class="t"><span>${esc(g.gun_name)}</span>
-          ${g.gun_class === 'law_enforcement' ? '<span class="tag">LEO</span>' : ''}
-          <span class="tag ${g.status === 'stolen' ? 'hot' : g.status === 'registered' ? 'ok' : ''}">${esc(String(g.status_label || g.status).toUpperCase())}</span></div>
-        <div class="s" style="font-family:Consolas,monospace">${esc(g.serial)}</div></button>`).join('') || '<p class="muted">Nothing checked out yet.</p>'}`);
+    show(`${list.length ? `<div class="list ic">${list.map(g => `<button class="cell" data-g="${esc(g.id)}">
+          <span class="ico" style="background:${g.gun_class === 'law_enforcement' ? '#0a60d0' : '#e8590c'}">${SVG.gun}</span>
+          <span class="cb"><span class="ct">${esc(g.gun_name)}</span><span class="cs" style="font-family:'SF Mono',Consolas,monospace">${esc(g.serial)}</span></span>
+          ${g.status !== 'registered' ? `<span class="tag ${g.status === 'stolen' ? 'hot' : g.status === 'recovered' ? 'ok' : ''}">${esc(g.status_label || g.status)}</span>` : ''}${chev}</button>`).join('')}</div>`
+      : '<p class="empty">Nothing checked out yet.</p>'}
+      <button class="cta" id="new">Check out a firearm</button>`);
     $('#new').onclick = () => go(gunForm);
-    $$('[data-i]').forEach(el => { el.onclick = () => go(gunCard, list[Number(el.dataset.i)].id); });
+    $$('[data-g]').forEach(el => { el.onclick = () => go(gunCard, el.dataset.g); });
   });
 }
+const findGun = id => ((cache.get('guns') || {}).firearms || []).find(x => String(x.id) === String(id));
+const putGun = g => { if (!g || !g.id) return; const was = cache.get('guns') || { firearms: [] };
+  cache.set('guns', { ...was, firearms: (was.firearms || []).map(x => String(x.id) === String(g.id) ? g : x) }); };
 function gunCard(s, id) {
-  const g = ((cache.get('guns') || {}).firearms || []).find(x => x.id === id);
-  if (!g) { nativeBack(); return; }
-  title(g.serial);
-  const kv = [['Serial number', g.serial], ['Firearm', g.gun_name], ['Classification', g.gun_class_label], ['Registered', g.acquired_on], ['Bought from', g.acquired_from], ['How it was got', g.stolen_details]].filter(x => x[1]);
-  show(`<div class="card"><dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${g.notes ? `<div class="d">${esc(g.notes)}</div>` : ''}</div>
-    ${(g.crimes || []).length ? `<h4>Linked to</h4>${g.crimes.map(c => `<div class="card"><b>${esc(c.subject_name)}</b>${c.charges ? ' · ' + esc(c.charges) : ''}</div>`).join('')}` : ''}
-    ${g.status === 'stolen' ? '<button class="cta" data-st="recovered"><span>Mark recovered</span><span>›</span></button>' : '<button class="cta" data-st="stolen"><span>Report stolen</span><span>›</span></button>'}
-    ${g.status !== 'registered' ? '<button class="cta light" data-st="registered">Back on my record</button>' : ''}
-    <button class="cta light" id="full">Link arrests or remove on the full page</button>`);
-  $('#full').onclick = () => openWeb('#firearms');
-  $$('[data-st]').forEach(b => { b.onclick = async () => {
-    b.disabled = true;
-    const r = await cad('firearms.php', 'update', { firearm_id: g.id, status: b.dataset.st }, true);
+  let busyOn = '', armed = '', stealing = false;
+  const act = async (action, body, done) => {
+    busyOn = action; draw();
+    const r = await cad('firearms.php', action, { firearm_id: Number(id), ...body }, true);
+    busyOn = '';
+    if (!r || r.success === false || r.error) { if (s.live()) { draw(); alertIn(cadErr(r)); } return; }
+    if (r.firearm) putGun(r.firearm);
+    if (r.firearms) cache.set('guns', { ...(cache.get('guns') || {}), firearms: r.firearms });
     if (!s.live()) return;
-    if (!r || !r.updated) { b.disabled = false; alertIn((r && r.error) || 'That did not work. Try again.'); return; }
-    await fetchRead('guns');
-    if (s.live()) run();
-  }; });
+    if (done) done(); else draw();
+  };
+  const draw = () => {
+    const g = findGun(id);
+    if (!g) { nativeBack(); return; }
+    title(g.gun_name || 'Firearm');
+    const crimes = g.crimes || [];
+    show(`<div class="hero"><span class="big" style="background:${g.gun_class === 'law_enforcement' ? '#0a60d0' : '#e8590c'}">${SVG.gun}</span><b>${esc(g.gun_name)}</b>
+        <span style="font-family:'SF Mono',Consolas,monospace;letter-spacing:.06em">${esc(g.serial)}</span>
+        ${g.status !== 'registered' ? `<span class="tag ${g.status === 'stolen' ? 'hot' : g.status === 'recovered' ? 'ok' : ''}">${esc(g.status_label || g.status)}</span>` : ''}</div>
+      ${kvCard([['Classification', g.gun_class_label], ['Registered', g.acquired_on], ['Bought from', g.acquired_from], [g.status === 'stolen' ? 'Details' : 'How it was got', g.stolen_details]])}
+      ${g.notes ? `<h4>Notes</h4><div class="card">${esc(g.notes)}</div>` : ''}
+      <div class="list" style="margin-top:1.2em"><button class="cell action" id="edit"><span class="cb"><span class="ct">Edit details</span></span>${chev}</button></div>
+      <h4>Standing</h4>
+      ${stealing ? `<div class="form"><label class="fr"><span>Details</span><input id="where" maxlength="255" placeholder="Optional"></label></div>
+          <div class="row2"><button class="cta light" id="nevermind">Cancel</button><button class="cta red" id="report" ${busyOn ? 'disabled' : ''}>${busyOn ? 'Reporting…' : 'Report stolen'}</button></div>`
+        : `<div class="list">
+          ${g.status === 'stolen' ? `<button class="cell action" data-st="recovered" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Mark recovered</span></span></button>`
+            : `<button class="cell danger" id="steal" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Report stolen</span></span></button>`}
+          ${g.status !== 'registered' ? `<button class="cell action" data-st="registered" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">Back on my record</span></span></button>` : ''}</div>`}
+      <h4>Linked to</h4>
+      ${crimes.length ? `<div class="list">${crimes.map(c => `<div class="cell"><span class="cb"><span class="ct">${esc(c.subject_name)}</span>
+          <span class="cs">${[c.charges, arrestWhen(c.occurred_at)].filter(Boolean).map(esc).join(' · ')}</span></span>
+          <button class="small-btn warn" data-un="${esc(c.id)}">${armed === 'c' + c.id ? 'Remove?' : 'Remove'}</button></div>`).join('')}</div>` : ''}
+      <div class="list"><button class="cell action" id="link"><span class="cb"><span class="ct">Link an arrest</span></span>${chev}</button></div>
+      <div class="list" style="margin-top:1.6em"><button class="cell danger" id="del" ${busyOn ? 'disabled' : ''}><span class="cb"><span class="ct">${armed === 'del' ? 'Tap again to drop this firearm' : 'Drop this firearm'}</span></span></button></div>
+      <p class="foot-note">Dropping it takes the serial off your record, with any arrests linked to it.</p>`);
+    $('#edit').onclick = () => go(gunEdit, id);
+    $('#link').onclick = () => go(linkArrests, 'gun', id);
+    $$('[data-st]').forEach(b => { b.onclick = () => act('update', { status: b.dataset.st }); });
+    const st = $('#steal'); if (st) st.onclick = () => { stealing = true; draw(); $('#where').focus(); };
+    const no = $('#nevermind'); if (no) no.onclick = () => { stealing = false; draw(); };
+    const rep = $('#report'); if (rep) rep.onclick = () => { const d = $('#where').value.trim(); stealing = false; act('update', d ? { status: 'stolen', stolen_details: d } : { status: 'stolen' }); };
+    $$('[data-un]').forEach(b => { b.onclick = () => { const k = 'c' + b.dataset.un;
+      if (armed !== k) { armed = k; draw(); return; }
+      armed = ''; act('unlink_crime', { crime_id: Number(b.dataset.un) }); }; });
+    $('#del').onclick = () => {
+      if (armed !== 'del') { armed = 'del'; draw(); return; }
+      armed = ''; act('delete', {}, () => nativeBack());
+    };
+  };
+  draw();
+}
+/* What you can change on a checkout: how and when you got it, and notes. */
+function gunEdit(s, id) {
+  const g = findGun(id);
+  if (!g) { nativeBack(); return; }
+  title('Edit details');
+  const f = { acquired_on: g.acquired_on || '', acquired_from: g.acquired_from || '', stolen_details: g.stolen_details || '', notes: g.notes || '' };
+  let problem = '', saving = false;
+  const draw = () => {
+    show(`<div class="form">${formRows([['acquired_on', 'When you got it', 'text', 'Jul 28, or last night'], ['acquired_from', 'Where from', 'text'],
+        ['stolen_details', g.status === 'stolen' ? 'Details' : 'How you got it', 'text']], f)}</div>
+      <h4>Notes</h4><div class="form">${formRows([['notes', 'Notes', 'area']], f)}</div>
+      ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
+      <button class="cta" id="save" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save'}</button>`);
+    $('#save').onclick = async () => {
+      readForm(f);
+      saving = true; problem = ''; draw();
+      const r = await cad('firearms.php', 'update', { firearm_id: Number(id), acquired_on: f.acquired_on.trim(), acquired_from: f.acquired_from.trim(),
+        stolen_details: f.stolen_details.trim(), notes: f.notes.trim() }, true);
+      saving = false;
+      if (!r || !r.updated) { if (s.live()) { problem = cadErr(r); draw(); } return; }
+      putGun(r.firearm);
+      if (s.live()) nativeBack();
+    };
+  };
+  draw();
 }
 function gunForm(s) {
   title('Check out a firearm');
@@ -917,7 +1734,7 @@ function gunForm(s) {
       <label class="field">Where from? <small>(optional)</small><input id="from" maxlength="120" value="${esc(f.from)}"></label>
       <label class="field">Notes <small>(optional)</small><input id="notes" maxlength="300" value="${esc(f.notes)}"></label>
       ${problem ? `<p class="err">${esc(problem)}</p>` : ''}
-      <button class="cta" id="send"><span>Check out firearm</span><span>›</span></button>`);
+      <button class="cta" id="send">Check out firearm</button>`);
     $('#gun').onchange = () => { keep(); draw(); };
     $$('[name=st]').forEach(r => { r.onchange = () => { keep(); f.status = r.value; draw(); }; });
     $('#send').onclick = async () => {
@@ -932,7 +1749,7 @@ function gunForm(s) {
       if (!s.live()) return;
       show(`<div class="note"><h3>${esc((r.firearm && r.firearm.gun_name) || 'Firearm')} checked out</h3><p>This is its serial number. An officer who runs it sees who holds it and how you got it.</p></div>
         <div class="card" style="text-align:center"><b style="font-family:Consolas,monospace;font-size:1.2em">${esc(r.serial)}</b></div>
-        <button class="cta" id="done"><span>Done</span><span>›</span></button>`);
+        <button class="cta" id="done">Done</button>`);
       $('#done').onclick = nativeBack;
     };
   };
@@ -1107,7 +1924,7 @@ function chatPeople(s, id) {
     <div class="field"><input id="q" placeholder="Search by name" autocomplete="off"></div>
     <div id="found"><p class="muted">Type two letters of a name.</p></div>
     ${id ? '' : '<div class="field"><input id="name" maxlength="64" placeholder="Chat name (optional)"></div>'}
-    <div class="foot"><button class="cta" id="go" disabled><span>${id ? 'Add' : 'Start chat'}</span><span>›</span></button></div>`);
+    <div class="foot"><button class="cta" id="go" disabled>${id ? 'Add' : 'Start chat'}</button></div>`);
   const drawChips = () => {
     $('#chips').innerHTML = picked.map(p => `<button class="chip" data-out="${esc(p.id)}">${esc(p.name)} ✕</button>`).join('');
     $$('[data-out]').forEach(b => { b.onclick = () => { picked.splice(picked.findIndex(p => p.id === b.dataset.out), 1); drawChips(); find(); }; });

@@ -72,7 +72,7 @@ function createCiv({ base, fetch }) {
 
 /* Ways to get an order that the phone can take. Route and "come to me" are
    placed on the county map, which needs the full site. */
-const PHONE_MODES = ['pickup', 'delivery', 'dinein', 'appointment'];
+const PHONE_MODES = ['pickup', 'delivery', 'dinein', 'appointment', 'route', 'onsite'];
 
 /* What a business's order costs before tax, the way the site works it out
    for the person looking (the server prices it again itself). */
