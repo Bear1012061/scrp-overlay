@@ -13,6 +13,21 @@ class Civilian911Voice {
     this.readySent = false;
   }
   get busy() { return this.state === 'starting' || this.state === 'active'; }
+  /* Typed words during the call (a mic that cuts out). Added to the
+     conversation as the caller's message and nothing more: the server sees
+     it on the sideband, saves it, and is still the one that asks for a reply.
+     The id marks it as typed so history the server added is never mistaken
+     for it. */
+  sendText(text) {
+    text = String(text || '').trim().slice(0, 500);
+    if (!text || this.state !== 'active' || !this.channel || this.channel.readyState !== 'open') return false;
+    const id = 'typed_' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    try {
+      this.channel.send(JSON.stringify({type: 'conversation.item.create', item: {
+        id: id.slice(0, 32), type: 'message', role: 'user', content: [{type: 'input_text', text}]}}));
+      return true;
+    } catch { return false; }
+  }
   changed(note = '') {
     this.onChange({status: this.state, remaining_seconds: Math.max(0, Math.ceil((this.deadline - this.now()) / 1000)), note});
   }
@@ -184,6 +199,13 @@ class Civilian911VoiceSocket {
     this.playAt = 0;
   }
   get busy() { return this.state === 'starting' || this.state === 'active'; }
+  /* Typed words during the call (a mic that cuts out): the relay saves
+     them to the call and gives them to the dispatcher as the caller's turn. */
+  sendText(text) {
+    text = String(text || '').trim().slice(0, 500);
+    if (!text || this.state !== 'active' || !this.socket || this.socket.readyState !== 1) return false;
+    try { this.socket.send(JSON.stringify({type: 'text', text})); return true; } catch { return false; }
+  }
   changed(note = '') {
     this.onChange({status: this.state, remaining_seconds: Math.max(0, Math.ceil((this.deadline - this.now()) / 1000)), note});
   }
