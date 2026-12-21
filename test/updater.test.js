@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
-const { compareVersions, platformKey, readManifest, download } = require('../updater');
+const { compareVersions, newest, channelOf, platformKey, readManifest, download } = require('../updater');
 
 test('compareVersions orders by number, not text', () => {
   assert.strictEqual(compareVersions('1.2.10', '1.2.9'), 1);
@@ -24,6 +24,31 @@ test('readManifest keeps a sane manifest and rejects the rest', () => {
   assert.strictEqual(readManifest({ ...good, size: 1e9 }), null);
   assert.strictEqual(readManifest({ ...good, sha256: 'xyz' }), null);
   assert.strictEqual(readManifest({ ...good, notes: Array(30).fill('n') }).notes.length, 12);
+});
+
+test('test versions come before their release, and stable stays plain', () => {
+  assert.strictEqual(compareVersions('0.3.7', '0.3.7-rc.1'), 1);
+  assert.strictEqual(compareVersions('0.3.7-rc.1', '0.3.7-beta.2'), 1);
+  assert.strictEqual(compareVersions('0.3.7-beta.10', '0.3.7-beta.9'), 1);
+  assert.strictEqual(compareVersions('0.3.7-beta.1', '0.3.6'), 1);
+  assert.strictEqual(compareVersions('0.3.7-beta.1', '0.3.7-beta.1'), 0);
+  assert.strictEqual(channelOf('0.3.7-rc.2'), 'beta');
+  assert.strictEqual(channelOf('0.3.7'), 'stable');
+});
+
+test('a test manifest only reads as a test one', () => {
+  const beta = { ...good, version: '0.3.1-beta.2', file: 'SCRP-Overlay-Setup-0.3.1-beta.2.exe', channel: 'beta' };
+  assert.strictEqual(readManifest(beta, 'win', 'beta').channel, 'beta');
+  assert.strictEqual(readManifest(beta, 'win'), null, 'not as stable');
+  assert.strictEqual(readManifest({ ...beta, channel: undefined }, 'win', 'beta'), null, 'must say it is a test one');
+  assert.strictEqual(readManifest(good, 'win', 'beta'), null, 'a stable version is not a test one');
+  assert.strictEqual(readManifest({ ...good, channel: 'beta' }), null);
+  assert.strictEqual(readManifest(beta, 'win', 'nightly'), null);
+  // Whichever is newer; with no test version out, stable.
+  const s = readManifest(good), b = readManifest(beta, 'win', 'beta');
+  assert.strictEqual(newest(s, b), b);
+  assert.strictEqual(newest(s, null), s);
+  assert.strictEqual(newest(readManifest({ ...good, version: '0.3.1', file: 'SCRP-Overlay-Setup-0.3.1.exe' }), b).version, '0.3.1');
 });
 
 test('readManifest picks the Mac or Linux file from platforms', () => {

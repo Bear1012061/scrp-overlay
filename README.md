@@ -95,7 +95,16 @@ For official releases the maintainer keeps an encrypted Ed25519 private key outs
 2. Build, then run `npm run release:win` in an interactive terminal. For a complete set of platform builds use `npm run release`.
 3. Wait for signature verification to succeed. Publish the matching files from dist/release together, with latest.json last.
 
-Each signature covers the normalized version, platform, filename, size, SHA-256 and notes. Starting with 0.3.0, the client rejects missing or invalid signatures and checks the bytes before installation. Older clients lack this check. A compromised website could still substitute the initial installer. For independent verification, obtain the public key and updater.js from a separately trusted checkout, save the release metadata from latest.php and run:
+#### Test versions
+
+A test version is numbered like `0.3.7-beta.1` or `0.3.7-rc.1` in package.json (and has its own entry in changelog.json). The same steps build and sign it, but the manifest is `beta.json` instead of `latest.json`, and it says `"channel": "beta"`. Its signature covers that, so a test version can't be passed off as a normal one.
+
+* Upload its files and `beta.json` next to the stable release. Leave `latest.json` alone.
+* People who turn on **Get test versions early** (Settings, Updates) get whichever is newer of the stable release and the test version. Everyone else only sees the stable one.
+* With no `beta.json`, or one older than the stable release, there is simply no test version out. When the test version becomes the real release, build it again as `0.3.7` and publish that as `latest.json`. The old `beta.json` can stay; it stops counting.
+* A stable release's changelog leaves out the test versions' entries.
+
+Each signature covers the normalized version, platform, filename, size, SHA-256 and notes. Starting with 0.3.0, the client rejects missing or invalid signatures and checks the bytes before installation. Older clients lack this check. A compromised website could still substitute the initial installer. For independent verification, obtain the public key and updater.js from a separately trusted checkout, save the release metadata from latest.php (or latest.php?channel=beta for a test version) and run:
 
 ```sh
 node installer/verify.js latest.json path-to-installer win

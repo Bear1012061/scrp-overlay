@@ -59,6 +59,7 @@ const DEFAULTS = {
   phoneMic: true,
   radioPreferences: null,
   follow: true,   // put SCRP into the game's MDT and phone once lined up
+  testUpdates: false,   // also offer test versions (0.3.7-beta.1 and the like), whichever is newer
   screens: {},    // 'mdt' | 'phone' → the game's device screen, {x, y, width, height}
   bounds: {},     // 'radio', 'radioHandheld' → where it was left
   radioStyle: 'classic',   // the radio page's look: 'classic' or 'handheld' (the page reports it)
@@ -131,8 +132,8 @@ function withDefaults(saved) {
   const out = JSON.parse(JSON.stringify(DEFAULTS));
   if (DEPARTMENTS.some(d => d.key === s.department)) out.department = s.department;
   for (const k of ['phoneUrl', 'radioUrl']) if (isScrpUrl(s[k])) out[k] = s[k];
-  for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton']) if (typeof s[k] === 'boolean') out[k] = s[k];
-  if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
+  for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton', 'testUpdates']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}(-(beta|rc)\.\d{1,3})?$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
   const hb = s.hotbar;
   if (hb && typeof hb === 'object' && [hb.x, hb.y, hb.d].every(v => typeof v === 'number' && Number.isFinite(v)) && hb.d >= 16 && hb.d <= 400) {
     out.hotbar = { x: Math.round(hb.x), y: Math.round(hb.y), d: Math.round(hb.d) };

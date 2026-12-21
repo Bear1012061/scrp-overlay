@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const readline = require('node:readline');
-const { readManifest, verifiedManifest, payload } = require('../updater');
+const { readManifest, verifiedManifest, payload, channelOf } = require('../updater');
 const root = path.resolve(__dirname, '..');
 const pin = path.join(root, 'update-key.json');
 const privateDir = path.join(os.homedir(), '.scrp-signing');
@@ -34,20 +34,25 @@ function password(prompt) {
   });
 }
 
-function signRelease(dir, key, publicKey) {
-  const filename = path.join(dir, 'latest.json');
+/* latest.json is a stable release, beta.json a test one (make-release.js
+   names it after the version). */
+const manifestName = version => (channelOf(version) === 'beta' ? 'beta.json' : 'latest.json');
+
+function signRelease(dir, key, publicKey, name = 'latest.json') {
+  const filename = path.join(dir, name);
+  const channel = name === 'beta.json' ? 'beta' : 'stable';
   const d = JSON.parse(fs.readFileSync(filename, 'utf8'));
   d.signatures = {};
   if (d.platforms?.win && ['file','size','sha256'].some(k => d.platforms.win[k] !== d[k])) throw Error('Conflicting Windows metadata');
   for (const platform of new Set(['win', ...Object.keys(d.platforms || {})])) {
-    const m = readManifest(d, platform);
-    if (!m) throw Error('Invalid release for ' + platform);
+    const m = readManifest(d, platform, channel);
+    if (!m) throw Error('Invalid ' + channel + ' release for ' + platform);
     const bytes = fs.readFileSync(path.join(dir, m.file));
     if (bytes.length !== m.size || crypto.createHash('sha256').update(bytes).digest('hex') !== m.sha256) {
       throw Error('File mismatch for ' + platform);
     }
     d.signatures[platform] = crypto.sign(null, payload(m), key).toString('base64');
-    if (!verifiedManifest(d, platform, publicKey)) throw Error('Signing key does not match the pinned public key.');
+    if (!verifiedManifest(d, platform, publicKey, channel)) throw Error('Signing key does not match the pinned public key.');
   }
   fs.writeFileSync(filename + '.new', JSON.stringify(d, null, 2) + '\n', { flag: 'wx' });
   fs.renameSync(filename + '.new', filename);
@@ -67,9 +72,10 @@ async function main() {
     console.log('Back up the encrypted key offline from ' + privateFile + '. Only update-key.json belongs in Git.');
   } else if (process.argv[2] === 'sign' && publicKey) {
     const key = crypto.createPrivateKey({ key: fs.readFileSync(privateFile), passphrase: await password('Signing passphrase (hidden): ') });
-    const release = signRelease(path.join(root, 'dist', 'release'), key, publicKey);
-    console.log('Signed and verified', release.version, Object.keys(release.signatures).join(', '));
+    const name = manifestName(require('../package.json').version);
+    const release = signRelease(path.join(root, 'dist', 'release'), key, publicKey, name);
+    console.log('Signed and verified', release.version, '(' + name + ')', Object.keys(release.signatures).join(', '));
   } else throw Error('Run npm run sign:setup before building.');
 }
 if (require.main === module) main().catch(e => { console.error(e.message); process.exitCode = 1; });
-module.exports = { signRelease };
+module.exports = { signRelease, manifestName };
