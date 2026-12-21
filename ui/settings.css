@@ -50,3 +50,7 @@ summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:600}
 .save-state.bad{color:#ffb4b4}
 [hidden]{display:none!important}
 @media(max-width:720px){.brand-header{padding:16px 22px}.settings-shell{display:block}.settings-nav{display:flex;flex-wrap:wrap;gap:4px;padding:10px 16px;border-right:0;border-bottom:1px solid var(--line)}.settings-nav button{width:auto;margin:0;padding:8px 10px;font-size:11px}main{padding:22px}.device .row>span:first-child{width:65px}}
+
+.wallpapers { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:18px; }
+.wallpapers fieldset { border:1px solid #ffffff26; border-radius:14px; padding:16px; min-width:0; }
+.wallpaper-preview { height:180px; border-radius:14px; margin-bottom:12px; display:grid; place-items:center; font-size:26px; background-position:center; background-repeat:no-repeat; }

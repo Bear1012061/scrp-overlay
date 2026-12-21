@@ -1982,9 +1982,14 @@ const SCREENS = {
 };
 
 window.overlay.onLayout(l => {
+  if (l.appearance) {
+    const a=l.appearance; document.body.classList.toggle('personal-home',!!a.customized);document.body.classList.toggle('personal-lock',!!a.customized);
+    for(const target of ['home','lock']) { root.setProperty('--'+target+'-color',a[target+'Color']);root.setProperty('--'+target+'-text',a[target+'Text']);root.setProperty('--'+target+'-wallpaper',a[target+'Source']?'url("'+a[target+'Source']+'")':'none'); }
+    root.setProperty('--wallpaper-fit',a.fit);
+  }
   apps = l.apps;
   prefetch();   // the phone is opening: lists ahead of the first tap
-  setHdr(l.hdrBoost);
+  setHdr(l.hdrBoost, l.captureHdr, true);
   const W = l.screenW, H = l.screenH, g = l.grid;
   root.setProperty('--w', W + 'px');
   if (l.look) root.setProperty('--screen', l.look.screen);
@@ -1992,8 +1997,7 @@ window.overlay.onLayout(l => {
   root.setProperty('--bar', l.appBar + 'px');
   root.setProperty('--foot', (l.foot || 0) + 'px');
   const status = document.getElementById('status');
-  if (l.status) { if (status.src !== l.status) status.src = l.status; status.style.display = 'block'; }
-  else status.style.display = 'none';
+  status.style.display = 'none';   // Native symbols share the screen background and shade theme.
   const homeBar = document.getElementById('homeBar');
   homeBar.style.display = l.foot ? 'block' : 'none';
   if (l.foot) {
@@ -2029,6 +2033,7 @@ window.overlay.onDots(drawDots);
 window.overlay.onOpenApp(id => { const app = apps.find(a => a.id === id); if (app) open(app); });
 
 window.overlay.onPage(p => {
+  if (p.dismissShade) { setLock(false); return; }
   if (p.notifications) { setLock(true); return; }
   if (p.home) { document.body.classList.remove('in-app', 'failed'); nativeClose(); return; }
   const fail = document.getElementById('fail');

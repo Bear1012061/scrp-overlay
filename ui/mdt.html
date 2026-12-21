@@ -11,9 +11,9 @@
      pages. --h is the bar's height, gold line included (set from main). */
   :root { --h: 60px; --shift: 0px; --hole: 0px; --header: #264168; --gold: #b4ad70; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1e2f43; color: #fff;
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: #fff;
     font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
-  header { position: relative; height: var(--h); background: var(--header); border-bottom: calc(var(--h) * 0.15) solid var(--gold); }
+  header { clip-path: inset(0 var(--hole) 0 0); position: relative; height: var(--h); background: var(--header); border-bottom: calc(var(--h) * 0.15) solid var(--gold); }
   .back { position: absolute; left: calc(var(--h) * 0.25); top: calc(var(--h) * 0.2); height: calc(var(--h) * 0.5);
     padding: 0 calc(var(--h) * 0.2); border: 0; border-radius: calc(var(--h) * 0.1); background: #e9c452; color: #13233c;
     font: 500 calc(var(--h) * 0.31) / 1 "Segoe UI", system-ui, sans-serif; cursor: pointer; }
@@ -27,7 +27,7 @@
   body.in-game .close { display: none; }   /* the game's own X shows through instead */
   /* Darkens our own pages (Lookup, CAD) to the game's MDT on this screen. */
   #shade { position: fixed; left: 0; right: 0; top: var(--h); bottom: 0; background: #000; opacity: 0; pointer-events: none; z-index: 2147483646; }
-  #hdr { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2147483647; pointer-events: none; mix-blend-mode: multiply; }
+  #hdr { clip-path: polygon(0 0, calc(100% - var(--hole)) 0, calc(100% - var(--hole)) var(--h), 100% var(--h), 100% 100%, 0 100%); position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2147483647; pointer-events: none; mix-blend-mode: multiply; }
 </style>
 </head>
 <body>

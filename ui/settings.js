@@ -13,6 +13,7 @@ const ALPR_STATE = {
 };
 let current = null;
 const pages = {
+  appearance: ['Appearance', 'Make the phone your own.'],
   general: ['General', 'Your department and overlay features.'],
   radio: ['Radio', 'Audio, transmission and radio keys in one place.'],
   permissions: ['Permissions', 'What the overlay can see, hear and respond to.'],
@@ -72,6 +73,8 @@ function render(state) {
   const capture = state.lining ? 'lining up' : !s.follow || state.watch === 'off' ? 'off' : state.windows ? ({paused:'waiting for Roblox', unavailable:"can't see Roblox", blocked:"can't see Roblox, because game.exe is missing or blocked. Your antivirus may have removed it", ok:'watching the Roblox window'}[state.watch] || 'starting') : state.watch === 'failed' ? 'taking snapshots' : 'watching the screen';
   $('privacyState').textContent = 'Right now: ' + capture + '. Keys and clicks: ' + (state.hookRunning ? 'on' : 'off') + '.';
   $('autoRow').style.display = state.windows ? '' : 'none';
+  renderAppearance(s.phoneAppearance);
+  $('phoneToolKey').value = s.phoneToolKey || '';
   $('autoPhoneHdr').checked = !!s.autoPhoneHdr;
   $('systemPermissions').hidden = !state.windows;
   $('follow').checked = s.follow;
@@ -163,6 +166,7 @@ function renderDevice(box, state) {
   }
 }
 
+$('phoneToolKey').onchange = e => save({ phoneToolKey: e.target.value });
 $('autoPhoneHdr').onchange = e => save({ autoPhoneHdr: e.target.checked });
 const save = async next => {
   $('saveState').textContent = 'Saving…';
@@ -315,3 +319,26 @@ $('upBtn').addEventListener('click', () => {
 });
 window.overlay.onUpdate(renderUpdate);
 window.overlay.updateState().then(u => { if (u) renderUpdate(u); });
+
+let wallpaperPreviewKey = '';
+function renderAppearance(a) {
+  if (!a) return;
+  for (const key of ['homeColor','lockColor','homeText','lockText']) $(key).value = a[key];
+  $('wallpaperFit').value = a.fit;
+  const key = JSON.stringify(a);
+  if (key !== wallpaperPreviewKey) { wallpaperPreviewKey = key; window.overlay.wallpaper('preview').then(r => { if(r.success) paintWallpaperPreview(r.appearance); }); }
+}
+function paintWallpaperPreview(a) {
+  for (const target of ['home','lock']) {
+    const el=$(target+'Preview'); el.style.backgroundColor=a[target+'Color']; el.style.color=a[target+'Text'];
+    el.style.backgroundImage=a[target+'Source'] ? 'url("'+a[target+'Source']+'")' : 'none'; el.style.backgroundSize=a.fit;
+    $(target+'Remove').disabled=!a[target+'Image'];
+  }
+}
+for (const key of ['homeColor','lockColor','homeText','lockText']) $(key).onchange = e => save({phoneAppearance:{...current.settings.phoneAppearance,[key]:e.target.value,customized:true}});
+$('wallpaperFit').onchange=e=>save({phoneAppearance:{...current.settings.phoneAppearance,fit:e.target.value,customized:true}});
+for (const target of ['home','lock']) for (const action of ['pick','remove']) $(target+(action==='pick'?'Pick':'Remove')).onclick=async()=>{
+ const r=await window.overlay.wallpaper(action,target); $('wallpaperFeedback').textContent=r.success?'Saved locally.':r.error||'Could not change wallpaper.';
+ if(r.success){paintWallpaperPreview(r.appearance);render(await window.overlay.state());}
+};
+$('appearanceReset').onclick=()=>save({phoneAppearance:{}});

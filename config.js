@@ -60,6 +60,8 @@ const DEFAULTS = {
   phoneMic: true,
   radioPreferences: null,
   follow: true,   // put SCRP into the game's MDT and phone once lined up
+  phoneAppearance: { homeColor:'#ffffff', lockColor:'#1f4a85', homeText:'#26313c', lockText:'#ffffff', homeImage:false, lockImage:false, fit:'cover', customized:false },
+  phoneToolKey: '',   // User-assigned Roblox tool digit. Blank disables notification opening.
   screenshots: false,   // show our windows in screenshots, recordings and streams
   testUpdates: false,   // also offer test versions (0.3.7-beta.1 and the like), whichever is newer
   screens: {},    // 'mdt' | 'phone' → the game's device screen, {x, y, width, height}
@@ -136,6 +138,13 @@ function withDefaults(saved) {
   if (DEPARTMENTS.some(d => d.key === s.department)) out.department = s.department;
   for (const k of ['phoneUrl', 'radioUrl']) if (isScrpUrl(s[k])) out[k] = s[k];
   for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton', 'screenshots', 'testUpdates']) if (typeof s[k] === 'boolean') out[k] = s[k];
+  const appearance = s.phoneAppearance;
+  if (appearance && typeof appearance === 'object') {
+    for (const key of ['homeColor','lockColor','homeText','lockText']) if (typeof appearance[key] === 'string' && /^#[a-f0-9]{6}$/i.test(appearance[key])) out.phoneAppearance[key] = appearance[key].toLowerCase();
+    for (const key of ['homeImage','lockImage','customized']) if (typeof appearance[key] === 'boolean') out.phoneAppearance[key] = appearance[key];
+    if (appearance.fit === 'contain') out.phoneAppearance.fit = 'contain';
+  }
+  if (typeof s.phoneToolKey === 'string' && /^[0-9]?$/.test(s.phoneToolKey)) out.phoneToolKey = s.phoneToolKey;
   if (typeof s.lastVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}(-(beta|rc)\.\d{1,3})?$/.test(s.lastVersion)) out.lastVersion = s.lastVersion;
   const pg = s.phoneGrid, num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
   if (pg && num(pg.row0, 0.14, 0.26) && num(pg.pitch, 0.13, 0.22) && (pg.home === 'button' || (pg.home === 'bar' && num(pg.barY, 0.94, 1))))
@@ -149,7 +158,7 @@ function withDefaults(saved) {
   const hk = s.hotkeys || {};
   for (const p of PANELS) if (hk[p] === '' || validHotkey(hk[p])) out.hotkeys[p] = hk[p];
   for (const d of DEVICES) { const b = cleanBounds((s.screens || {})[d], 100); if (b) out.screens[d] = b; }
-  for (const k of ['radio', 'radioHandheld']) { const b = cleanBounds((s.bounds || {})[k]); if (b) out.bounds[k] = b; }
+  for (const k of ['radio', 'radioHandheld', 'tablet']) { const b = cleanBounds((s.bounds || {})[k]); if (b) out.bounds[k] = b; }
   if (s.radioStyle === 'handheld') out.radioStyle = 'handheld';
   if (RADIO_SIZES.includes(s.radioSize)) out.radioSize = s.radioSize;
   for (const n of LANDMARK_NAMES) { const l = cleanLearned((s.learned || {})[n]); if (l) out.learned[n] = l; }

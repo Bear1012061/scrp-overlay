@@ -6,13 +6,16 @@
    white) lies over the page and multiplies it: every pixel by the same
    factor, so white gets as bright as the game's and dark text stays dark.
    Only on a screen that says it is HDR; elsewhere the page is untouched. */
+let hdrConfirmed = false, hdrBackground = false;
 let hdrWanted = 1, hdrCanvas = null, hdrDevice = null;
 const hdrScreen = matchMedia('(dynamic-range: high)');
-hdrScreen.addEventListener('change', () => setHdr(hdrWanted));
-async function setHdr(boost) {
+hdrScreen.addEventListener('change', () => setHdr(hdrWanted, hdrConfirmed, hdrBackground));
+async function setHdr(boost, capturedHdr = false, backgroundOnly = false) {
+  hdrBackground = backgroundOnly === true;
+  hdrConfirmed = capturedHdr === true;
   hdrWanted = Number(boost) || 1;
-  const level = hdrScreen.matches && hdrWanted > 1 ? hdrWanted : 1;
-  if (level === 1) { if (hdrCanvas) hdrCanvas.style.display = 'none'; return; }
+  const level = (hdrScreen.matches || hdrConfirmed) && hdrWanted > 1 ? hdrWanted : 1;
+  if (level === 1) { if (hdrBackground) document.body.classList.remove('hdr-background'); if (hdrCanvas) hdrCanvas.style.display = 'none'; return; }
   try { await hdrPaint(level); } catch (e) { console.error('hdr:', e.message); if (hdrCanvas) hdrCanvas.style.display = 'none'; }
 }
 async function hdrPaint(level) {
@@ -22,7 +25,7 @@ async function hdrPaint(level) {
     if (!adapter) throw new Error('no GPU adapter');
     hdrDevice = await adapter.requestDevice();
   }
-  if (hdrWanted !== level || !hdrScreen.matches) return;
+  if (hdrWanted !== level || !(hdrScreen.matches || hdrConfirmed)) return;
   if (!hdrCanvas) {
     hdrCanvas = document.createElement('canvas');
     hdrCanvas.id = 'hdr';
@@ -35,8 +38,9 @@ async function hdrPaint(level) {
   const ctx = hdrCanvas.getContext('webgpu');
   ctx.configure({ device: hdrDevice, format: 'rgba16float', alphaMode: 'opaque', toneMapping: { mode: 'extended' } });
   const enc = hdrDevice.createCommandEncoder();
-  const v = Number(level);
+  const v = hdrBackground ? 1.055 * Math.pow(Number(level), 1 / 2.4) - 0.055 : Number(level);
   enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: v, g: v, b: v, a: 1 } }] }).end();
   hdrDevice.queue.submit([enc.finish()]);
-  hdrCanvas.style.display = hdrScreen.matches && hdrWanted > 1 ? '' : 'none';
+  if (hdrBackground) document.body.classList.add('hdr-background');
+  hdrCanvas.style.display = (hdrScreen.matches || hdrConfirmed) && hdrWanted > 1 ? '' : 'none';
 }

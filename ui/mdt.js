@@ -5,8 +5,9 @@ let failed = false, mode = 'site', siteTitle = 'SCRP MDT';
 
 window.overlay.onLayout(l => {
   root.setProperty('--h', l.headerH + 'px');
+  root.setProperty('--hole', (l.holeW || 0) + 'px');
   root.setProperty('--shift', (l.titleShift || 0) + 'px');
-  setHdr(l.hdrBoost);
+  setHdr(l.hdrBoost, l.captureHdr);
   document.getElementById('shade').style.opacity = l.shade < 1 ? (1 - l.shade).toFixed(2) : '0';
   if (l.look) { root.setProperty('--header', l.look.header); root.setProperty('--gold', l.look.gold); }
   document.body.classList.toggle('in-game', !!l.inGame);

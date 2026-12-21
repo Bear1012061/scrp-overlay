@@ -9,6 +9,7 @@ const on = channel => cb => ipcRenderer.on(channel, (_e, data) => cb(data));
 contextBridge.exposeInMainWorld('overlay', {
   radioSettings: change => ipcRenderer.invoke('radio-settings', change),
   systemPermissions: () => ipcRenderer.invoke('system-permissions'),
+  wallpaper: (action, target) => ipcRenderer.invoke('wallpaper', action, target),
   state: () => ipcRenderer.invoke('state'),
   save: next => ipcRenderer.invoke('save', next),
   lineUp: device => ipcRenderer.invoke('line-up', device),

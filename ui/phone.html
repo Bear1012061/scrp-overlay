@@ -362,6 +362,18 @@
      notifications, newest first; tap one to open it. */
   #pull { position: absolute; z-index: 40; top: var(--top); left: 35%; width: 30%; height: 13px; touch-action: none; }
   /* The game's own status bar, copied when the phone was lined up. */
+  .own-status { position:absolute; top:0; left:0; width:100%; height:var(--top); color:#343456; pointer-events:none; }
+  body.personal-home #home { background-color:var(--home-color); background-image:var(--home-wallpaper); background-size:var(--wallpaper-fit); background-position:center; background-repeat:no-repeat; }
+  body.personal-home #phoneStatus, body.personal-home .brand, body.personal-home .label { color:var(--home-text); }
+  body.personal-home .pill { color:var(--home-text); background:#ffffffa0; }
+  body.personal-lock #lock { background-color:var(--lock-color); background-image:var(--lock-wallpaper); background-size:var(--wallpaper-fit); background-position:center; background-repeat:no-repeat; color:var(--lock-text); }
+  body.personal-lock #lock .own-status, body.personal-lock #lock .lk-head button { color:var(--lock-text); }
+  #phoneStatus { z-index:20; }
+  .own-status svg { width:100%; height:100%; }
+  #lock .own-status { color:#fff; }
+  body.hdr-background, html:has(body.hdr-background) { background:transparent; }
+  body.hdr-background #home, body.hdr-background #app { z-index:1; }
+  body.hdr-background #hdr { z-index:0; mix-blend-mode:normal; }
   #status { position: absolute; top: 0; left: 0; width: 100%; height: var(--top); display: none; pointer-events: none; user-select: none; }
   /* Invisible: the status bar is the handle, as on a real phone. */
   #pull::after { content: ""; display: block; width: 60%; margin: auto; height: 3px; border-radius: 3px; background: #718195; opacity: 0; transition: opacity .2s; }
@@ -414,7 +426,7 @@
 </style>
 </head>
 <body>
-<img id="status" alt="">
+<div id="phoneStatus" class="own-status"><svg viewBox="0 0 224 24" aria-hidden="true"><g fill="currentColor"><text x="12" y="10" font-size="5" font-family="Arial">4G</text><text x="12" y="16" font-size="4" font-family="Arial">LTE</text><rect x="29" y="12" width="3" height="5"/><rect x="33" y="9" width="3" height="8"/><rect x="37" y="6" width="3" height="11"/><rect x="174" y="8" width="13" height="7" rx="1" fill="none" stroke="currentColor"/><rect x="176" y="10" width="9" height="3"/><rect x="187" y="10" width="1.5" height="3"/><path d="M199 9h3l4-3v12l-4-3h-3z"/><path d="M209 8q4 4 0 8" fill="none" stroke="currentColor"/></g></svg></div><img id="status" alt="">
 <button id="pull" aria-label="Notifications" title="Notifications"></button>
 <div id="home">
   <div class="row" id="topRow">
@@ -433,7 +445,7 @@
   <div id="screen"></div>
 </div>
 <div id="homeBar"></div>
-<div id="lock"><div class="lk-time" id="lkTime"></div><div class="lk-date" id="lkDate"></div>
+<div id="lock"><div class="own-status"><svg viewBox="0 0 224 24" aria-hidden="true"><g fill="currentColor"><text x="12" y="10" font-size="5" font-family="Arial">4G</text><text x="12" y="16" font-size="4" font-family="Arial">LTE</text><rect x="29" y="12" width="3" height="5"/><rect x="33" y="9" width="3" height="8"/><rect x="37" y="6" width="3" height="11"/><rect x="174" y="8" width="13" height="7" rx="1" fill="none" stroke="currentColor"/><rect x="176" y="10" width="9" height="3"/><rect x="187" y="10" width="1.5" height="3"/><path d="M199 9h3l4-3v12l-4-3h-3z"/><path d="M209 8q4 4 0 8" fill="none" stroke="currentColor"/></g></svg></div><div class="lk-time" id="lkTime"></div><div class="lk-date" id="lkDate"></div>
   <div class="lk-head"><span>Notifications</span><button id="lkClear">Clear all</button></div>
   <div class="lk-list" id="lkList"></div><div class="lk-hint"><button id="lkDone">Done</button></div><div class="lk-bar"></div></div>
 <script src="../civ.js"></script>

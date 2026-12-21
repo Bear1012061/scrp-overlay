@@ -14,14 +14,14 @@
     font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); }
   button, input, select { font: inherit; color: inherit; }
   button { border: 0; background: none; cursor: pointer; padding: 0; }
-  #device { position: absolute; inset: 0; border-radius: 3.4rem; overflow: hidden; padding: 1.9rem;
+  #device { -webkit-app-region: drag; position: absolute; inset: 0; border-radius: 3.4rem; overflow: hidden; padding: 1.9rem;
     background: linear-gradient(145deg,#242932,#08090c 45%,#11141b);
     box-shadow: inset 0 0 0 .09rem #b4bdc9, inset 0 0 0 .23rem #565f6b, inset 0 0 0 .32rem #080a0f; }
   #device::before, #device::after { content: ""; position: absolute; border-radius: 50%; top: 1rem; left: 50%; transform: translate(-50%,-50%); }
   #device::before { width: .94rem; height: .94rem; background: radial-gradient(circle at 36% 30%,#b4dcff 3%,#436b9d 9%,#132947 20%,#070b14 37%,#232d42 49%,#030407 57%);
     box-shadow: 0 0 0 .08rem #393e47, 0 0 0 .16rem #090a0d; }
   #device::after { margin-left: 1.5rem; width: .28rem; height: .28rem; background: #353b46; }
-  #screen { position: relative; height: 100%; border-radius: 1.6rem; clip-path: inset(0 round 1.6rem); background: var(--bg); overflow: hidden; display: flex; flex-direction: column; }
+  #screen { -webkit-app-region: no-drag; position: relative; height: 100%; border-radius: 1.6rem; clip-path: inset(0 round 1.6rem); background: var(--bg); overflow: hidden; display: flex; flex-direction: column; }
 
   #status { flex: none; height: 2.2rem; display: flex; align-items: center; padding: 0 1.4rem; font-size: .85rem; font-weight: 600; }
   #status .mid { flex: 1; text-align: center; color: var(--muted); }

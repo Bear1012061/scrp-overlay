@@ -57,7 +57,7 @@ function add(n) {
   x.addEventListener('click', e => { e.stopPropagation(); remove(card); });
   card.append(tile, txt, x);
   card.addEventListener('click', () => {
-    if (n.app === 'work' || n.app === 'update') window.overlay.noticeOpen(n);
+    window.overlay.noticeOpen(n);
     remove(card);
   });
   card.addEventListener('mouseenter', () => { if (!card.done) clearTimeout(card.timer); });

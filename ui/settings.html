@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>SCRP Overlay settings</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="settings.css">
@@ -16,6 +16,7 @@
   <nav class="settings-nav" aria-label="Settings pages">
     <button type="button" data-settings-page="general" aria-pressed="true">General</button>
     <button type="button" data-settings-page="game" aria-pressed="false">Game &amp; alignment</button>
+    <button type="button" data-settings-page="appearance" aria-pressed="false">Appearance</button>
     <button type="button" data-settings-page="radio" aria-pressed="false">Radio</button>
     <button type="button" data-settings-page="permissions" aria-pressed="false">Permissions</button>
     <button type="button" data-settings-page="shortcuts" aria-pressed="false">Shortcuts</button>
@@ -40,6 +41,21 @@
   <p class="note" id="hotbarState"></p>
   <p class="note">For business staff: orders, the service desk and stock, from CivOps. You can also give it a key under Shortcuts.</p>
 </section></div>
+<div class="settings-page" data-page="appearance" hidden><section>
+  <h2>Phone appearance</h2><p class="note">Choose a home screen and lock screen. Images stay on this computer.</p>
+  <div class="wallpapers"><fieldset><legend>Home screen</legend>
+  <div class="wallpaper-preview" id="homePreview">SCRP</div>
+  <label class="row"><span>Background color</span><input type="color" id="homeColor"></label>
+  <label class="row"><span>Text color</span><input type="color" id="homeText"></label>
+  <button type="button" class="btn" id="homePick">Choose image</button> <button type="button" class="btn" id="homeRemove">Remove image</button></fieldset><fieldset><legend>Lock screen</legend>
+  <div class="wallpaper-preview" id="lockPreview">10:30</div>
+  <label class="row"><span>Background color</span><input type="color" id="lockColor"></label>
+  <label class="row"><span>Text color</span><input type="color" id="lockText"></label>
+  <button type="button" class="btn" id="lockPick">Choose image</button> <button type="button" class="btn" id="lockRemove">Remove image</button></fieldset></div>
+  <label class="row"><span>Image fit</span><select id="wallpaperFit"><option value="cover">Fill screen</option><option value="contain">Fit whole image</option></select></label>
+  <button type="button" class="btn" id="appearanceReset">Restore default appearance</button>
+  <p class="note" id="wallpaperFeedback" role="status"></p>
+</section></div>
 <div class="settings-page" data-page="game" hidden><section>
   <h2>Game connection</h2>
 
@@ -47,6 +63,8 @@
 
 
   <p class="note" id="followNote" data-text="Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone.">Once lined up, an SCRP button shows in the game's MDT and an SCRP app on its phone.</p>
+  <label class="row"><span>Phone number key in Roblox</span><select id="phoneToolKey"><option value="">Not set</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option></select></label>
+  <p class="note">Set the number currently assigned to your phone in the Roblox toolbar. Notifications can then open it. Update this if you rearrange your tools.</p>
   <details class="setting-details"><summary>Brightness &amp; HDR</summary>
   <label class="row" id="autoRow"><input type="checkbox" id="autoPhoneHdr"> Match the game's phone brightness automatically</label>
   <label class="row"><span>Phone brightness</span><input type="range" id="hdrBoost" min="1" max="4" step="0.05" style="flex:1"><b id="hdrBoostValue" style="width:44px;text-align:right"></b></label>

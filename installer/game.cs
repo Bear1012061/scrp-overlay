@@ -24,6 +24,9 @@ class Game : IDisposable {
     static IntPtr window;
     static int pid;
     static Rect bounds;
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32")] static extern uint MapVirtualKey(uint code, uint kind);
+    [DllImport("user32")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     static bool Eligible(IntPtr w) {
         return w != IntPtr.Zero && IsWindowVisible(w) && !IsIconic(w);
     }
@@ -206,6 +209,18 @@ class Game : IDisposable {
     void Read(string line) {
         if (!SelectGame() || line=="stop") { Dispose(); output.Write(0); return; }
         if (line=="focus") { Dispose(); output.Write(1); output.Write((byte)1); return; }
+        if (line.Length==5 && line.StartsWith("key ") && line[4]>='0' && line[4]<='9') {
+            // Only an explicit tool digit, only to the selected Roblox Player.
+            SetForegroundWindow(window);
+            bool focused=GetForegroundWindow()==window;
+            if (focused) {
+                byte key=(byte)line[4], scan=(byte)MapVirtualKey((uint)line[4],0);
+                keybd_event(key,scan,0,UIntPtr.Zero);
+                Thread.Sleep(25);
+                keybd_event(key,scan,2,UIntPtr.Zero);
+            }
+            output.Write(1); output.Write((byte)(focused ? 1 : 0)); return;
+        }
         Start();
         if (unchecked((uint)(Environment.TickCount-checkedAt))>2000) { white=WhiteLevel(); checkedAt=Environment.TickCount; }
         ConvertTable();

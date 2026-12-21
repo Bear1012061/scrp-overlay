@@ -90,23 +90,31 @@ function findPhone(bmp, w, h) {
   return findFramedPhone(bmp, w, h) || findPhoneByApps(bmp, w, h);
 }
 
+function lightRuns(bmp, w, y) {
+  const runs = []; let start = -1;
+  for (let x = 0; x <= w; x++) {
+    if (x < w && isLight(px(bmp,w,x,y))) { if (start < 0) start = x; }
+    else if (start >= 0) { if (x - start >= w * .05) runs.push({ x0:start, x1:x-1 }); start = -1; }
+  }
+  return runs;
+}
 function findFramedPhone(bmp, w, h) {
   const { ASPECT } = erlc.PHONE;
   // Rows that are light across with black just outside both ends: the empty
   // parts of the home screen. Count how often each pair of ends turns up.
   const ends = new Map();
   for (let y = 0; y < h; y += 2) {
-    const r = longestRun(bmp, w, y, isLight, 1);
+    for (const r of lightRuns(bmp, w, y)) {
     if (!r || r.x1 - r.x0 < w * 0.05) continue;
     const outL = walk(bmp, w, h, r.x0, y, -1, 0, p => !isDark(p), 8).x, outR = walk(bmp, w, h, r.x1, y, 1, 0, p => !isDark(p), 8).x;
     if (outL <= 0 || outR >= w - 1 || !isDark(px(bmp, w, outL - 1, y)) || !isDark(px(bmp, w, outR + 1, y))) continue;
     const key = r.x0 + ',' + r.x1, e = ends.get(key) || { x0: r.x0, x1: r.x1, rows: [] };
     e.rows.push(y);
     ends.set(key, e);
+    }
   }
-  let best = null;
-  for (const e of ends.values()) if (!best || e.rows.length > best.rows.length) best = e;
-  if (!best || best.rows.length < 6) return null;
+  for (const best of [...ends.values()].sort((a,b) => b.rows.length - a.rows.length)) {
+  if (best.rows.length < 6) continue;
   const width = best.x1 + 1 - best.x0, height = width / ASPECT;
   // Up and down the left margin (the game's icons and clock start further
   // in) to the black around the screen.
@@ -114,8 +122,10 @@ function findFramedPhone(bmp, w, h) {
   const top = walk(bmp, w, h, col, y0, 0, -1, isLight, Math.round(height)).y;
   const bottom = walk(bmp, w, h, col, y0, 0, 1, isLight, Math.round(height * 1.2)).y;
   const measured = bottom + 1 - top;
-  if (Math.abs(measured - height) > height * 0.08) return null;   // not the phone's shape
+  if (Math.abs(measured - height) > height * 0.08) continue;   // not the phone's shape
   return { x: best.x0, y: top, width, height: measured };
+  }
+  return null;
 }
 
 /* Every phone lays out its apps the same way on its screen: icons a quarter

@@ -5,8 +5,8 @@ tab.className = device === 'lookup' || device === 'cad' ? 'mdt ' + device : devi
 tab.setAttribute('aria-label', device === 'cad' ? 'CAD' : device === 'lookup' ? 'Lookup' : 'SCRP');
 tab.addEventListener('click', () => window.overlay.tab(device));
 const root = document.documentElement.style;
-window.overlay.onActive(({ on, look, dots, status, hdrBoost }) => {
-  setHdr(hdrBoost);
+window.overlay.onActive(({ on, look, dots, status, hdrBoost, captureHdr }) => {
+  setHdr(hdrBoost, captureHdr);
   tab.classList.toggle('active', !!on);
   drawDot(dots);
   drawStatus(status);

@@ -14,7 +14,7 @@
    the radio its talk keys (tools/radio-desktop). Nothing is injected. */
 
 const {
-  app, BrowserWindow, WebContentsView, Menu, Tray,
+  app, BrowserWindow, WebContentsView, Menu, Tray, dialog,
   globalShortcut, ipcMain, nativeImage, screen, session, shell, webContents,
 } = require('electron');
 const path = require('path');
@@ -154,19 +154,22 @@ function onTop(win) {
 function makeDevice(name) {
   const win = new BrowserWindow({
     ...screenOf(name), frame: false, show: false, resizable: false, skipTaskbar: true, icon: ICON,
+    transparent: name === 'mdt',
     thickFrame: false, hasShadow: false,   // no Windows 11 border, rounded corners or shadow
-    title: 'SCRP ' + TITLES[name], backgroundColor: name === 'mdt' ? '#13233c' : '#e8eef1',
+    title: 'SCRP ' + TITLES[name], backgroundColor: name === 'mdt' ? '#00000000' : '#e8eef1',
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true },
   });
   onTop(win);
   protect(win, settings.follow);
   win.loadFile(UI(name + '.html'));
-  win.webContents.on('did-finish-load', () => place(name));
+  win.webContents.on('did-finish-load', () => { if (devices[name]) devices[name].appearanceRevision = -1; place(name); });
 
   // Left to slow down while hidden: the MDT's own animations shouldn't cost anything then.
   const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true } });
   win.contentView.addChildView(view);
   guard(view.webContents);
+  forwardToolKeys(win.webContents, name);
+  forwardToolKeys(view.webContents, name);
   let failed = '';
   const info = () => {
     if (!alive(win)) return;
@@ -227,7 +230,7 @@ function place(name) {
     d.view.setVisible(d.mode === 'site');
     d.view.webContents.setZoomFactor(Math.max(0.6, Math.min(1, l.panel.width / 1280)));
   } else {
-    const full = ig && !!phoneStatus();
+    const full = ig;   // Our UI owns the whole phone, including its status bar.
     const l = erlc.phoneLayout(s, ig, settings.phoneGrid, full);
     d.win.setBounds(l.panel);
     // Round corners, like the newer phones' screens, so the frame shows.
@@ -246,8 +249,12 @@ function place(name) {
   }
   page.look = lookOf(name);
   page.hdrBoost = boostFor(name);
+  page.captureHdr = gameHdr;
   if (name === 'mdt') { page.shade = mdtShade(); shadeView(d, page.shade); }
-  if (name === 'phone') page.dots = dotCounts();
+  if (name === 'phone') {
+    page.dots = dotCounts();
+    if (d.appearanceRevision !== wallpaperRevision) { page.appearance = phoneAppearance(); d.appearanceRevision = wallpaperRevision; }
+  }
   d.win.webContents.send('layout', page);
 }
 
@@ -306,7 +313,12 @@ const hasLookup = () => !!config.department(settings.department).lookup;
 const hasCad = () => !!config.department(settings.department).cad;
 const mdtMode = () => (devices.mdt && devices.mdt.mode) || 'site';
 
-function hideDevice(name) {
+const pausedDevices = new Map();
+function hideDevice(name, suspend = false) {
+  if (!suspend) {
+    pausedDevices.delete(name);
+    if (name === 'phone' && alive(devices.phone?.win)) devices.phone.win.webContents.send('page', { dismissShade:true });
+  }
   if (devices[name] && alive(devices[name].win)) devices[name].win.hide();
   updateTabs();
 }
@@ -316,6 +328,21 @@ function toggle(name) {
   if (name === 'tablet') { if (isOpen('tablet')) hideTablet(); else showTablet(null); return; }
   if (name === 'mdt' && isOpen('mdt') && mdtMode() !== 'site') { showDevice('mdt'); return; }   // from Lookup or CAD to the MDT
   if (isOpen(name)) hideDevice(name); else showDevice(name);
+}
+
+/* Number tools reach Roblox only from an open device, never a typing field. */
+function forwardToolKeys(wc, name) {
+  let sending = false;
+  wc.on('before-input-event', (_event, input) => {
+    if (!windows || !settings.follow || !settings.inputHook || keysPaused || sending ||
+        input.type !== 'keyDown' || input.isAutoRepeat || !/^[0-9]$/.test(input.key) ||
+        input.control || input.alt || input.meta || input.shift || !isOpen(name) || !devices[name]?.inGame) return;
+    sending = true;
+    wc.executeJavaScript(EDITING_JS).then(typing => {
+      if (typing || wc.isDestroyed() || webContents.getFocusedWebContents() !== wc || !isOpen(name)) return;
+      return gameClient().toolKey(input.key);
+    }).catch(() => {}).finally(() => { sending = false; });
+  });
 }
 
 /* The phone's own apps, by id; the address comes from config. */
@@ -361,7 +388,7 @@ function updateTabs() {
     t.setBounds(name === 'phone' ? { ...r, height: r.height + Math.round(r.height * 0.08) } : r);
     const on = isOpen(dev) && (dev !== 'mdt' || mdtMode() === (name === 'mdt' ? 'site' : name));
     const dots = name === 'phone' ? Object.values(dotCounts()).reduce((a, b) => a + b, 0) : name === 'cad' ? callWatch.unseen : 0;
-    t.webContents.send('active', { on, look: lookOf(dev), hdrBoost: boostFor(dev), dots, status: name === 'cad' ? callWatch.status : '' });
+    t.webContents.send('active', { on, look: lookOf(dev), hdrBoost: boostFor(dev), captureHdr: gameHdr, dots, status: name === 'cad' ? callWatch.status : '' });
     if (!t.isVisible()) t.showInactive();
     // Built (hidden) the first time its button shows, so the first click opens it at once.
     if (!devices[dev] || !alive(devices[dev].win)) device(dev);
@@ -411,7 +438,11 @@ function pauseGame(state) {
     delete diff[name];
     latches[name] = newLatch(name);
   }
-  for (const name of config.DEVICES) if (devices[name]?.inGame && isOpen(name)) hideDevice(name);
+  for (const name of config.DEVICES) if (devices[name]?.inGame && isOpen(name)) {
+    if (state === 'paused' && settings.screenshots) pausedDevices.set(name, { mode: devices[name].mode, misses: 0 });
+    hideDevice(name, true);
+  }
+  if (state !== 'paused') pausedDevices.clear();
   updateTabs();
   sendState();
 }
@@ -419,6 +450,7 @@ async function pollGame(generation) {
   if (quitting || generation !== watchGeneration || !settings.follow) return;
   try {
     if (lining) return;
+    if (phoneDrag) await trackPhoneDrag();
     const displays = new Map(screen.getAllDisplays().map(d => [String(d.id), physical(d)]));
     const profiles = {};
     for (const name of config.LANDMARK_NAMES) {
@@ -429,7 +461,7 @@ async function pollGame(generation) {
     if (settings.autoPhoneHdr && profiles.phoneHome && profiles.phoneOpen) {
       const p = screenOf('phone');
       const point = (x, y) => screen.dipToScreenPoint({ x: Math.round(p.x + x*p.width), y: Math.round(p.y + y*p.height) });
-      const a = point(.35, .85), b = point(.65, .90);
+      const a = point(.25, .92), b = point(.75, .96);
       if (b.x > a.x && b.y > a.y) patch = { ...a, width: b.x-a.x, height: b.y-a.y };
     }
     const plan = game.plan(profiles, displays, patch);
@@ -450,6 +482,7 @@ async function pollGame(generation) {
       updateTabs();
     }
     onReadings(result);
+    await recoverPhone(generation);
   } catch (e) {
     if (generation === watchGeneration && !quitting) pauseGame(e.blocked ? 'blocked' : 'unavailable');
   } finally {
@@ -467,6 +500,7 @@ async function configureWatcher() {
   if (!windows || !settings.follow) {
     const was = watchState;
     client?.close(); client=null; watchState='off';
+    pausedDevices.clear();
     if (was === 'paused') registerHotkeys();
     return;
   }
@@ -486,6 +520,14 @@ function onReadings(r) {
     const act = latches[name].update(reading <= l.threshold);
     if (act) onGame(name, act);
   }
+  for (const [name, resume] of pausedDevices) {
+    if (inGame(name)) {
+      pausedDevices.delete(name);
+      showDevice(name, resume.mode);
+    } else if (Number.isFinite(r[name === 'phone' ? 'phoneOpen' : 'mdtOpen']) && ++resume.misses >= 3) {
+      pausedDevices.delete(name);
+    }
+  }
   if (Date.now() - lastStateSent > 200) { lastStateSent = Date.now(); sendState(); }
 }
 
@@ -495,45 +537,77 @@ function overHome() {
 
 // Follow a drag only if the game actually moved both bezel landmarks.
 // Never shift the saved calibration, the toolbar or the MDT.
-async function finishPhoneDrag() {
+function phoneAt(target) {
+  const display = screen.getDisplayMatching(target), candidate = { screen: target };
+  for (const name of LANDMARKS_OF.phone) {
+    const saved = settings.learned[name]; if (!saved) return null;
+    const rects = erlc.landmarkRects(name, target).slice(0, saved.rects.length).map(r => layout.relativeRect(r, display.bounds));
+    if (rects.some(r => !r.w || !r.h)) return null;
+    candidate[name] = { ...saved, display: String(display.id), rects };
+  }
+  return candidate;
+}
+function phoneMatches(candidate, shot) {
+  const l = candidate.phoneOpen;
+  return detect.landmarkDifference('phoneOpen', detect.signatureOf(shot.bitmap, shot.width, shot.height, l.rects), l.sig) <= l.threshold;
+}
+function movePhoneDrag(point, force = false) {
+  const drag = phoneDrag; if (!drag || lining) return;
+  if (!force && Date.now() - (drag.lastMoveAt || 0) < 16) return;
+  drag.lastMoveAt = Date.now();
+  const target = { ...drag.s, x: drag.s.x + point.x - drag.pt.x, y: drag.s.y + point.y - drag.pt.y };
+  const candidate = phoneAt(target); if (!candidate) return;
+  drag.pending = candidate;
+}
+async function trackPhoneDrag() {
   const drag = phoneDrag;
-  if (!drag) return;
+  if (!drag || Date.now() - (drag.lastCaptureAt || 0) < 65) return;
+  drag.lastCaptureAt = Date.now();
+  const shot = await captureFull(screen.getDisplayMatching(drag.s));
+  if (!shot || phoneDrag !== drag || lining) return;
+  let candidate = drag.pending;
+  if (!candidate || !phoneMatches(candidate, shot)) {
+    const found = find.findPhone(shot.bitmap, shot.width, shot.height);
+    candidate = found && phoneAt(toScreen(shot, found));
+  }
+  if (!candidate || !phoneMatches(candidate, shot)) return;
+  movedPhone = candidate;
+  if (isOpen('phone')) place('phone');
+  updateTabs();
+}
+async function finishPhoneDrag() {
+  const drag = phoneDrag; if (!drag) return;
+  let confirmed = false;
   try {
-    const end = screen.getCursorScreenPoint(), dx = end.x - drag.pt.x, dy = end.y - drag.pt.y;
-    if (Math.hypot(dx, dy) < 3) return;
+    movePhoneDrag(screen.getCursorScreenPoint(), true);
+    drag.lastCaptureAt = 0;
+    await trackPhoneDrag();
     await new Promise(resolve => setTimeout(resolve, 75));
-    if (drag !== phoneDrag || !inGame('phone') || lining) return;
-    const target = { ...drag.s, x: drag.s.x + dx, y: drag.s.y + dy };
-    const display = screen.getDisplayMatching(target);
+    if (phoneDrag !== drag || lining || !movedPhone) return;
+    const candidate = movedPhone;
+    const shot = await captureFull(screen.getDisplayMatching(candidate.screen));
+    if (phoneDrag !== drag || !shot || !phoneMatches(candidate, shot)) return;
+    confirmed = true;
+  } finally {
+    if (phoneDrag === drag) {
+      if (!confirmed) movedPhone = drag.previous;
+      phoneDrag = null;
+      if (isOpen('phone')) place('phone');
+      updateTabs(); configureWatcher();
+    }
+  }
+}
+let lastPhoneSearch = 0;
+async function recoverPhone(generation) {
+  if (phoneDrag || lining || latches.phoneOpen.open || !settings.learned.phoneOpen || Date.now()-lastPhoneSearch < 1800) return;
+  lastPhoneSearch = Date.now();
+  for (const display of screen.getAllDisplays()) {
     const shot = await captureFull(display);
-    if (!shot || drag !== phoneDrag || !inGame('phone') || lining) return;
-    const candidate = { screen: target };
-    for (const name of LANDMARKS_OF.phone) {
-      const saved = settings.learned[name];
-      if (!saved) return;
-      const rects = erlc.landmarkRects(name, target).slice(0, saved.rects.length).map(r => layout.relativeRect(r, display.bounds));
-      if (rects.some(r => !r.w || !r.h)) return;
-      candidate[name] = { ...saved, display: String(display.id), rects };
-    }
-    const l = candidate.phoneOpen;
-    const sig = detect.signatureOf(shot.bitmap, shot.width, shot.height, l.rects);
-    const grid = candidate.phoneHome;
-    const matchesGrid = () => detect.landmarkDifference('phoneHome',
-      detect.signatureOf(shot.bitmap, shot.width, shot.height, grid.rects), grid.sig) <= grid.threshold;
-    const button = values => values.slice(0, detect.GRID_W * detect.GRID_H);
-    const buttonMatches = detect.landmarkDifference('phoneOpen', button(sig), button(l.sig)) <= l.threshold;
-    if (!buttonMatches || (detect.landmarkDifference('phoneOpen', sig, l.sig) > l.threshold && !matchesGrid())) {
-      // A pull starting on the game's status bar never reaches the renderer.
-      if (isOpen('phone') && erlc.inside(drag.pt, drag.s) && dy > 28 && Math.abs(dx) < dy) {
-        devices.phone.win.webContents.send('page', { notifications: true });
-      }
-      return;
-    }
-    movedPhone = candidate;
-    if (isOpen('phone')) place('phone');
-    updateTabs();
-    await configureWatcher();
-  } finally { if (phoneDrag === drag) phoneDrag = null; }
+    if (!shot || generation !== watchGeneration || phoneDrag || lining) return;
+    const found = find.findPhone(shot.bitmap, shot.width, shot.height); if (!found) continue;
+    const candidate = phoneAt(toScreen(shot, found));
+    if (candidate && phoneMatches(candidate, shot)) { movedPhone = candidate; return; }
+  }
 }
 
 /* Clicks on the game's own buttons hand back to the game: its MDT rail and
@@ -546,12 +620,12 @@ function onClick(p) {
     if ((erlc.inside(pt, l.rail) && !ours) || erlc.inside(pt, l.gameClose)) hideDevice('mdt');
   }
   if (inGame('phone') && !lining) {
-    const s = screenOf('phone'), l = erlc.phoneLayout(s, true, settings.phoneGrid, !!phoneStatus());
+    const s = screenOf('phone'), l = erlc.phoneLayout(s, true, settings.phoneGrid, true);
     if (erlc.inside(pt, l.homeButton)) { if (isOpen('phone')) hideDevice('phone'); return; }
     const bezel = { x: s.x - s.width * .06, y: s.y - s.height * .14, width: s.width * 1.12, height: s.height * 1.28 };
     if (erlc.inside(pt, bezel) && (!isOpen('phone') || !erlc.inside(pt, l.panel))) {
-      const drag = phoneDrag = { pt, s };
-      setTimeout(() => { if (phoneDrag === drag) phoneDrag = null; }, 15000);
+      const drag = phoneDrag = { pt, s, previous: movedPhone };
+      setTimeout(() => { if (phoneDrag === drag) finishPhoneDrag().catch(() => {}); }, 15000);
     }
   }
 }
@@ -866,7 +940,7 @@ const EDITING_JS = `(() => {
   try { while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
         while (a && a.contentDocument) a = a.contentDocument.activeElement; } catch (e) {}
   if (!a) return false;
-  if (a.isContentEditable || a.tagName === 'TEXTAREA') return true;
+  if (a.isContentEditable || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT') return true;
   return a.tagName === 'INPUT' && !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test(a.type);
 })()`;
 function editing(wc) {
@@ -926,6 +1000,9 @@ function startHook() {
   uIOhook.on('mousedown', e => {
     press(match.mouse.get(e.button) || [], true);
     if (e.button === 1) { try { onClick({ x: e.x, y: e.y }); } catch (x) { console.error('click:', x.message); } }
+  });
+  uIOhook.on('mousemove', e => {
+    if (phoneDrag) movePhoneDrag(windows ? screen.screenToDipPoint({ x:e.x, y:e.y }) : { x:e.x, y:e.y });
   });
   uIOhook.on('mouseup', e => {
     press(match.mouse.get(e.button) || [], false);
@@ -1186,6 +1263,7 @@ function apply(next) {
   if (JSON.stringify(before.radioPreferences)!==JSON.stringify(settings.radioPreferences) && radioPage())
     syncRadio().catch(()=>{});
   if (before.radioSize !== settings.radioSize) resizeRadio();
+  if (JSON.stringify(before.phoneAppearance) !== JSON.stringify(settings.phoneAppearance)) { wallpaperRevision++; if (isOpen('phone')) place('phone'); }
   if (before.screenshots !== settings.screenshots) reprotect();
   if (before.testUpdates !== settings.testUpdates) checkUpdate(false);
   if (before.phoneUrl !== settings.phoneUrl && devices.phone) { devices.phone.app = null; phoneApp(null); }
@@ -1239,6 +1317,44 @@ function letThrough() {
     secure: true, httpOnly: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 90 * 86400,
   }).catch(() => {});
 }
+let wallpaperRevision = 0;
+const wallpaperCache = {};
+function phoneAppearance() {
+  const out = { ...settings.phoneAppearance };
+  for (const target of ['home','lock']) {
+    if (!out[target+'Image']) continue;
+    if (wallpaperCache[target] === undefined) {
+      try { const image = nativeImage.createFromPath(file('wallpaper-'+target+'.png')); wallpaperCache[target] = image.isEmpty() ? '' : image.toDataURL(); }
+      catch { wallpaperCache[target] = ''; }
+    }
+    out[target+'Source'] = wallpaperCache[target];
+  }
+  return out;
+}
+ipcMain.handle('wallpaper', async (e, action, target) => {
+  if (!alive(settingsWin) || e.sender !== settingsWin.webContents || !fromUi(e)) return { success:false };
+  if (action === 'preview') return { success:true, appearance:phoneAppearance() };
+  if (!['home','lock'].includes(target) || !['pick','remove'].includes(action)) return { success:false };
+  try {
+    if (action === 'pick') {
+      const picked = await dialog.showOpenDialog(settingsWin, { title:'Choose '+target+' wallpaper', properties:['openFile'], filters:[{name:'Images',extensions:['png','jpg','jpeg','webp']}] });
+      if (picked.canceled || !picked.filePaths[0]) return { success:true, appearance:phoneAppearance() };
+      const source = picked.filePaths[0];
+      if (fs.statSync(source).size > 12*1024*1024) return { success:false, error:'Choose an image smaller than 12 MB.' };
+      let image = nativeImage.createFromPath(source);
+      if (image.isEmpty()) return { success:false,error:'That image could not be opened.' };
+      const size = image.getSize(), scale = Math.min(1,2048/Math.max(size.width,size.height));
+      if (scale < 1) image = image.resize({width:Math.max(1,Math.round(size.width*scale)),height:Math.max(1,Math.round(size.height*scale))});
+      // Re-encode pixels only. Original path, filename and EXIF are not retained.
+      fs.writeFileSync(file('wallpaper-'+target+'.png'), image.toPNG());
+      settings.phoneAppearance[target+'Image'] = true;
+    } else { fs.rmSync(file('wallpaper-'+target+'.png'),{force:true}); settings.phoneAppearance[target+'Image'] = false; }
+    settings.phoneAppearance.customized = true;
+    delete wallpaperCache[target]; wallpaperRevision++; save();
+    if (isOpen('phone')) place('phone');
+    return { success:true, appearance:phoneAppearance() };
+  } catch { return {success:false,error:'Could not save that wallpaper. Try a different image.'}; }
+});
 ipcMain.handle('save', (e, next) => { if (fromUi(e) && next && typeof next === 'object') apply(next); return state(); });
 ipcMain.handle('line-up', (e, name) => { if (fromUi(e) && config.DEVICES.includes(name)) lineUp(name); return state(); });
 ipcMain.handle('forget', (e, name) => {
@@ -1649,13 +1765,31 @@ ipcMain.on('notice-height', (e, h) => {
 });
 /* A notification was clicked (a card, or one on the lock screen): open
    what it's about. An inbox one is marked read on CivOps, and opens there. */
-ipcMain.on('notice-open', (e, n) => {
+let openingNoticePhone = false;
+ipcMain.on('notice-open', async (e, n) => {
   if (!fromUi(e) || !n || typeof n !== 'object') return;
   const app = String(n.app || '');
   if (app === 'update') { openSettings(); return; }
   if (app === 'work') { showTablet(typeof n.biz === 'string' ? n.biz : null, n.section === 'stock' ? 'stock' : 'orders'); return; }
-  if (!isOpen('phone') || e.sender !== devices.phone.win.webContents) return;
-  if (!config.PHONE_APPS.some(a => a.id === app)) return;
+  const fromCard = alive(noticeWin) && e.sender === noticeWin.webContents;
+  const fromPhone = alive(devices.phone?.win) && e.sender === devices.phone.win.webContents;
+  if ((!fromCard && !fromPhone) || !config.PHONE_APPS.some(a => a.id === app)) return;
+  if (fromCard && !isOpen('phone')) {
+    if (!windows || !settings.follow || !settings.inputHook || openingNoticePhone) return;
+    if (!/^[0-9]$/.test(settings.phoneToolKey)) { showToast({message:'Set your Roblox phone number key in Settings, Game & alignment.'},5000); return; }
+    openingNoticePhone = true;
+    try {
+      if (!latches.phoneOpen.open) {
+        const sent = await gameClient().toolKey(settings.phoneToolKey);
+        if (!sent || sent[0] !== 1) return;
+      }
+      const until = Date.now() + 3000;
+      while (settings.follow && !latches.phoneOpen.open && Date.now() < until) await new Promise(r => setTimeout(r,60));
+      if (!settings.follow || !latches.phoneOpen.open) { showToast({message:'Phone not detected. Check its assigned number key and alignment in Settings.'},5000); return; }
+      showDevice('phone');
+    } catch { return; } finally { openingNoticePhone = false; }
+  }
+  if (!isOpen('phone')) return;
   const c = civClient();
   if (app === 'civops' && Number.isInteger(n.inboxId) && n.inboxId > 0) {
     c.api('notify_read', { id: n.inboxId }, true).then(() => readInbox()).catch(() => {});
@@ -1728,6 +1862,8 @@ ipcMain.handle('open-web', (e, where) => {
    own button beside the game's tools, its hotkey, or a new-order card. */
 let tabletWin = null, tabletView = null, toolWin = null;
 function tabletBounds() {
+  const saved = settings.bounds.tablet;
+  if (saved && screen.getAllDisplays().some(d => { const a=d.workArea; return saved.x < a.x+a.width-40 && saved.x+saved.width > a.x+40 && saved.y >= a.y && saved.y < a.y+a.height-40; })) return saved;
   const wa = screen.getDisplayMatching(settings.screens.phone || screenOf('phone')).workArea;
   // Above the game's tool bar when it's known, so its button stays in reach.
   const hb = settings.hotbar;
@@ -1752,6 +1888,7 @@ function makeTablet() {
   tabletView.setVisible(false);
   guard(tabletView.webContents);
   tabletWin.on('close', e => { if (!quitting) { e.preventDefault(); hideTablet(); } });
+  tabletWin.on('moved', () => { settings.bounds.tablet = tabletWin.getBounds(); save(); });
   tabletWin.on('show', updateTool);
   tabletWin.on('hide', updateTool);
 }

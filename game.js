@@ -11,7 +11,7 @@ function blocked() {
 // unexpected reply invalidates the pipe, never reuse it for the next frame.
 function captureClient(exe) {
   let child, queue = Promise.resolve(), stopped = false;
-  function request(boxes) {
+  function request(boxes, digit) {
     if (stopped) return null;
     let proc = child;
     // Node throws some start failures (antivirus, a damaged file) and emits others (no such file).
@@ -22,7 +22,7 @@ function captureClient(exe) {
       proc.once('close', () => { if (child === proc) child = null; });
       proc.stdin.on('error', () => proc.kill());
     }
-    const command = boxes.length ? boxes.map(b => [b.x, b.y, b.width, b.height].join(' ')).join(' ') : 'focus';
+    const command = digit !== undefined ? 'key ' + digit : boxes.length ? boxes.map(b => [b.x, b.y, b.width, b.height].join(' ')).join(' ') : 'focus';
     const expected = boxes.length ? boxes.reduce((n, b) => n + b.width * b.height * 4, 0) : 1;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => fail(), 6000);
@@ -70,6 +70,11 @@ function captureClient(exe) {
       queue = task.catch(() => {});
       return task;
     },
+    toolKey(digit) {
+      if (typeof digit !== 'string' || !/^[0-9]$/.test(digit)) return Promise.reject(new Error('Invalid tool key'));
+      const task = queue.then(() => request([], digit));
+      queue = task.catch(() => {}); return task;
+    },
     close() { stopped = true; child?.kill(); },
   };
 }
@@ -109,8 +114,9 @@ function plan(profiles, displays, patch) {
       result[name] = detect.landmarkDifference(name, sig, profile.sig);
       if (name === 'phoneOpen') result.earpiece = detect.landmarkDifference(name, sig, profile.sig, true);
     }
-    const home = profiles.phoneHome, phone = profiles.phoneOpen;
-    const white = patch && result.phoneHome <= home.threshold && result.phoneOpen <= phone.threshold
+    const phone = profiles.phoneOpen;
+    // Brightness follows the phone bezel, not its changing app icons.
+    const white = patch && phone && result.phoneOpen <= phone.threshold
       ? phoneWhite(data.subarray(offset)) : null;
     return { result, white };
   }
