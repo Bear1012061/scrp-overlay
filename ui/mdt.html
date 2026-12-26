@@ -14,10 +14,14 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: #fff;
     font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
   header { clip-path: inset(0 var(--hole) 0 0); position: relative; height: var(--h); background: var(--header); border-bottom: calc(var(--h) * 0.15) solid var(--gold); }
-  .back { position: absolute; left: calc(var(--h) * 0.25); top: calc(var(--h) * 0.2); height: calc(var(--h) * 0.5);
+  .left { position: absolute; left: calc(var(--h) * 0.25); top: calc(var(--h) * 0.2); display: flex; gap: calc(var(--h) * 0.15); }
+  .back, .dept { height: calc(var(--h) * 0.5);
     padding: 0 calc(var(--h) * 0.2); border: 0; border-radius: calc(var(--h) * 0.1); background: #e9c452; color: #13233c;
     font: 500 calc(var(--h) * 0.31) / 1 "Segoe UI", system-ui, sans-serif; cursor: pointer; }
   .back:hover { background: #f3d36e; }
+  /* Which department's MDT this is; click to switch to another. */
+  .dept { background: rgba(255, 255, 255, .14); color: #fff; }
+  .dept:hover { background: rgba(255, 255, 255, .24); }
   .title { position: absolute; left: 50%; top: 0; height: calc(var(--h) * 0.85); display: flex; align-items: center;
     transform: translateX(calc(-50% + var(--shift))); max-width: 60%; font-size: calc(var(--h) * 0.46); white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; }
@@ -32,7 +36,10 @@
 </head>
 <body>
 <header>
-  <button class="back" id="back" title="Back. On the first page, back to the game's MDT.">&lt; Back</button>
+  <div class="left">
+    <button class="back" id="back" title="Back. On the first page, back to the game's MDT.">&lt; Back</button>
+    <button class="dept" id="dept" title="Switch department">Department &#9662;</button>
+  </div>
   <div class="title" id="title">SCRP MDT</div>
   <button class="close" id="close" title="Close">X</button>
 </header>

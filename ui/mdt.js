@@ -11,6 +11,7 @@ window.overlay.onLayout(l => {
   document.getElementById('shade').style.opacity = l.shade < 1 ? (1 - l.shade).toFixed(2) : '0';
   if (l.look) { root.setProperty('--header', l.look.header); root.setProperty('--gold', l.look.gold); }
   document.body.classList.toggle('in-game', !!l.inGame);
+  if (l.dept) document.getElementById('dept').textContent = l.dept + ' \u25BE';
   // The Lookup and CAD tabs draw their own pages here, and name the bar themselves.
   const was = mode;
   mode = l.mode === 'lookup' || l.mode === 'cad' ? l.mode : 'site';
@@ -38,4 +39,5 @@ document.getElementById('back').addEventListener('click', () => {
   else window.overlay.mdt('back');
 });
 document.getElementById('close').addEventListener('click', () => window.overlay.mdt('close'));
+document.getElementById('dept').addEventListener('click', () => window.overlay.mdt('department'));
 title.addEventListener('click', () => { if (failed && mode === 'site') window.overlay.mdt('reload'); });

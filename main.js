@@ -250,7 +250,7 @@ function place(name) {
   page.look = lookOf(name);
   page.hdrBoost = boostFor(name);
   page.captureHdr = gameHdr;
-  if (name === 'mdt') { page.shade = mdtShade(); shadeView(d, page.shade); }
+  if (name === 'mdt') { page.shade = mdtShade(); shadeView(d, page.shade); page.dept = settings.department.toUpperCase(); }
   if (name === 'phone') {
     page.dots = dotCounts();
     if (d.appearanceRevision !== wallpaperRevision) { page.appearance = phoneAppearance(); d.appearanceRevision = wallpaperRevision; }
@@ -1393,6 +1393,17 @@ ipcMain.on('mdt', (e, action) => {
   if (action === 'close') hideDevice('mdt');
   else if (action === 'back') { if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); else hideDevice('mdt'); }
   else if (action === 'reload') wc.reload();
+  else if (action === 'department') {
+    // The same as picking it in Settings, from the MDT itself: the new department's MDT opens in its place.
+    Menu.buildFromTemplate(config.DEPARTMENTS.map(d => ({
+      label: d.name, type: 'radio', checked: d.key === settings.department,
+      click: () => {
+        if (d.key === settings.department) return;
+        apply({ department: d.key });
+        if (isOpen('mdt')) showDevice('mdt');
+      },
+    }))).popup({ window: devices.mdt.win });
+  }
 });
 ipcMain.on('phone', (e, action, id) => {
   if (!fromUi(e) || !devices.phone) return;
