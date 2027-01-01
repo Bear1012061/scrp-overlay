@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 // Windows 10 2004+. A local pipe to the overlay. No desktop capture, network or files.
 // Each request returns one 32-bit length followed by that many bytes.
 using System;

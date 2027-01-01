@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* Following the game: is its MDT open, is its phone open, is the phone on
    its home screen?

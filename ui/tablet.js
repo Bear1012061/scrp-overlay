@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* The worker tablet: for the businesses you work at, the orders queue (who's
    on duty, accept, make, ready, complete), the service desk (ring up a sale)

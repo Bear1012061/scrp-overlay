@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* Following the game, fast. Instead of taking a screenshot for every check,
    this hidden page keeps one live stream of the display open (the way OBS

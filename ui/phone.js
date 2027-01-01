@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* SCRP's home screen inside the game's phone. Tapping an app opens it below
    a small bar; the bar's grid button comes back here, and "Phone" (or the

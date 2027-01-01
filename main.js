@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* SCRP Overlay.
 
@@ -250,7 +253,7 @@ function place(name) {
   page.look = lookOf(name);
   page.hdrBoost = boostFor(name);
   page.captureHdr = gameHdr;
-  if (name === 'mdt') { page.shade = mdtShade(); shadeView(d, page.shade); page.dept = settings.department.toUpperCase(); }
+  if (name === 'mdt') { page.shade = mdtShade(); shadeView(d, page.shade); page.dept = config.departmentShort(settings.department); }
   if (name === 'phone') {
     page.dots = dotCounts();
     if (d.appearanceRevision !== wallpaperRevision) { page.appearance = phoneAppearance(); d.appearanceRevision = wallpaperRevision; }
@@ -320,6 +323,7 @@ function hideDevice(name, suspend = false) {
     if (name === 'phone' && alive(devices.phone?.win)) devices.phone.win.webContents.send('page', { dismissShade:true });
   }
   if (devices[name] && alive(devices[name].win)) devices[name].win.hide();
+  if (name === 'mdt' && !suspend && mdtMoves) moveMdt();
   updateTabs();
 }
 
@@ -1252,7 +1256,7 @@ function reprotect() {
 
 function apply(next) {
   const before = settings;
-  settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar, phoneGrid: settings.phoneGrid });
+  settings = config.withDefaults({ ...settings, ...next, screens: settings.screens, bounds: settings.bounds, learned: settings.learned, hotbar: settings.hotbar, phoneGrid: settings.phoneGrid, departmentNames: settings.departmentNames });
   if (!CAN_FOLLOW) settings.follow = false;
   save();
   if (before.department !== settings.department) callWatch.reset();
@@ -1418,7 +1422,12 @@ ipcMain.on('mdt', (e, action) => {
         apply({ department: d.key });
         if (isOpen('mdt')) showDevice('mdt');
       },
-    }))).popup({ window: devices.mdt.win });
+    }))).popup({
+      window: devices.mdt.win,
+      // A Mac draws menus below the MDT's always-on-top level: lower it while the menu is open.
+      callback: () => { if (process.platform === 'darwin' && alive(devices.mdt?.win)) onTop(devices.mdt.win); },
+    });
+    if (process.platform === 'darwin') devices.mdt.win.setAlwaysOnTop(true, 'floating');
   }
 });
 ipcMain.on('phone', (e, action, id) => {
@@ -2262,9 +2271,40 @@ ipcMain.on('setup-line-up', (e, name) => {
   }, 5000);
 });
 
+/* Department names and MDT addresses from the server (config.js), so a
+   renamed department's MDT moves without a new build. Kept in settings, so
+   it's the same from the start next time, also offline. */
+const DEPARTMENTS_EVERY = 10 * 60 * 1000;
+async function refreshDepartments() {
+  let names;
+  try {
+    const r = await session.defaultSession.fetch(testEnv('SCRP_OVERLAY_DEPARTMENTS_URL') || config.DEPARTMENTS_URL, { cache: 'no-store' });
+    if (!r.ok) return;
+    const got = await r.json();
+    if (!got || typeof got.departments !== 'object') return;
+    names = config.cleanDepartmentNames(got.departments);
+  } catch (e) { return; }   // offline: keep what we have
+  if (JSON.stringify(names) === JSON.stringify(settings.departmentNames)) return;
+  const was = config.department(settings.department).mdt;
+  settings.departmentNames = config.useDepartmentNames(names);
+  save();
+  sendState();
+  if (config.department(settings.department).mdt !== was && devices.mdt) {
+    callWatch.reset();
+    if (isOpen('mdt') || pausedDevices.has('mdt')) mdtMoves = true;   // in use, maybe mid-report: when it's closed
+    else moveMdt();
+  }
+}
+let mdtMoves = false;
+function moveMdt() {
+  mdtMoves = false;
+  if (devices.mdt) devices.mdt.view.webContents.loadURL(config.department(settings.department).mdt);
+}
+
 app.whenReady().then(letThrough).then(() => {
   const saved = readJson('overlay.json');
   settings = config.withDefaults(saved);
+  config.useDepartmentNames(settings.departmentNames);
   if (!CAN_FOLLOW) settings.follow = false;
   permissions();
   registerHotkeys();
@@ -2273,6 +2313,8 @@ app.whenReady().then(letThrough).then(() => {
   if ((settings.alpr && dept.alpr) || (settings.callAlerts && dept.cad)) device('mdt');   // signed in and ready for ALPR and call alerts
   setInterval(alprTick, alpr.POLL_MS);
   setInterval(callTick, calls.POLL_MS);
+  refreshDepartments();
+  setInterval(refreshDepartments, DEPARTMENTS_EVERY);
   startWatcher();
   startNotices(false).catch(() => {});
   // First run: a welcome, then Settings to pick a department. After an

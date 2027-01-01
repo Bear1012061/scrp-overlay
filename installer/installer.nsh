@@ -1,3 +1,6 @@
+; SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+; Public so it can be read and checked, not open source. No copying, changing
+; or reuse, in whole or in part, without written permission from Bear112006.
 ; Let setup render its native controls and 2x artwork at the system DPI.
 !ifndef BUILD_UNINSTALLER
   ManifestDPIAware true

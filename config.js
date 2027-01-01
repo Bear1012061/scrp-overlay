@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* Settings for the overlay: which MDT, the hotkeys, where the game's MDT
    and phone screens are, and what following the game has learned. Saved as JSON in the app's user folder.
@@ -14,6 +17,40 @@ const DEPARTMENTS = [
   { key: 'ffd', name: 'Florence Fire Department', mdt: 'https://ffd.scrpmdt.com/', alpr: false },
   { key: 'slfr', name: 'SLFR', mdt: 'https://slfr.scrpmdt.com/', alpr: false },
 ];
+
+/* A department's name and MDT address can change without a new build: the
+   app asks DEPARTMENTS_URL now and then and keeps the answer in settings
+   (departmentNames). Only the name and an https://<name>.scrpmdt.com/
+   address; the key, and what the department has, stay as above. */
+const DEPARTMENTS_URL = 'https://cad.scrpmdt.com/api/overlay_departments.php';
+const BUILT_IN = DEPARTMENTS.map(d => ({ key: d.key, name: d.name, mdt: d.mdt }));
+function cleanDepartmentNames(v) {
+  const out = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const d of BUILT_IN) {
+    const r = Object.hasOwn(v, d.key) ? v[d.key] : null;
+    if (!r || typeof r !== 'object') continue;
+    const name = typeof r.name === 'string' ? r.name.trim() : '';
+    const mdt = typeof r.mdt === 'string' ? r.mdt : '';
+    if (!/^[\p{L}\p{N} .,'’()&-]{2,80}$/u.test(name) || !/^https:\/\/[a-z0-9-]{1,40}\.scrpmdt\.com\/$/.test(mdt)) continue;
+    out[d.key] = { name, mdt };
+  }
+  return out;
+}
+/** What the MDT's title bar calls it: its subdomain ("FCSO"), also after a rename. */
+function departmentShort(key) {
+  try { return new URL(department(key).mdt).hostname.split('.')[0].toUpperCase(); } catch (e) { return String(key).toUpperCase(); }
+}
+/** Puts names from the server over the built-in ones (or back, for a department it no longer lists). */
+function useDepartmentNames(v) {
+  const names = cleanDepartmentNames(v);
+  for (const d of DEPARTMENTS) {
+    const b = BUILT_IN.find(x => x.key === d.key);
+    d.name = names[d.key] ? names[d.key].name : b.name;
+    d.mdt = names[d.key] ? names[d.key].mdt : b.mdt;
+  }
+  return names;
+}
 
 const PANELS = ['mdt', 'phone', 'radio', 'tablet'];
 const DEVICES = ['mdt', 'phone'];
@@ -106,12 +143,17 @@ function allowedInPanel(url) {
 }
 
 /* Electron accelerators: a key on its own, or modifiers plus one key ("Ctrl+Shift+M"). */
-const ALONE = 'F([1-9]|1\\d|2[0-4])|Insert|Home|End|PageUp|PageDown|Delete|num[0-9]|numadd|numsub|nummult|numdiv|numdec|Up|Down|Left|Right|PrintScreen|Scrolllock';
-const ACCEL = new RegExp("^((Ctrl|Control|Alt|Shift|Super|CommandOrControl)\\+)*(" + ALONE + "|[A-Z0-9]|Num[0-9]|Space|Tab|Enter|`|-|=|\\[|\\]|;|'|,|\\.|\\/|\\\\)$");
+/* Keys that can be a hotkey on their own. The numpad ones type in chat with
+   Num Lock on, but people asked for them (they're by the mouse). */
+const ALONE = 'F([1-9]|1\\d|2[0-4])|Insert|Home|End|PageUp|PageDown|Delete|num[0-9]|numadd|numsub|nummult|numdiv|numdec|PrintScreen|Scrolllock';
+const ACCEL = new RegExp("^((Ctrl|Control|Alt|Shift|Super|CommandOrControl)\\+)*(" + ALONE + "|Up|Down|Left|Right|[A-Z0-9]|Num[0-9]|Space|Tab|Enter|`|-|=|\\[|\\]|;|'|,|\\.|\\/|\\\\)$");
 function validHotkey(s) {
   if (typeof s !== 'string' || !ACCEL.test(s)) return false;
-  // A bare letter, number, Space, Tab, Enter or punctuation would fire while typing in the game's chat.
-  return /\+./.test(s) || new RegExp('^(' + ALONE + ')$').test(s);
+  if (new RegExp('^((Shift|Super)\\+)*(' + ALONE + ')$').test(s)) return true;
+  // Anything else needs Ctrl or Alt: a letter, number, Space or punctuation
+  // (Shift too: that's a capital or a symbol) would fire while typing in the
+  // game's chat, and the arrows move you and the camera.
+  return /(^|\+)(Ctrl|Control|Alt|CommandOrControl)\+/.test(s);
 }
 
 /** How a hotkey reads on screen: "numadd" is "Num +". */
@@ -144,6 +186,7 @@ function withDefaults(saved) {
   const s = saved && typeof saved === 'object' ? saved : {};
   const out = JSON.parse(JSON.stringify(DEFAULTS));
   if (DEPARTMENTS.some(d => d.key === s.department)) out.department = s.department;
+  out.departmentNames = cleanDepartmentNames(s.departmentNames);
   for (const k of ['phoneUrl', 'radioUrl']) if (isScrpUrl(s[k])) out[k] = s[k];
   for (const k of ['radioEnabled','radioKeys','radioMic','phoneMic','autoPhoneHdr', 'autoUpdates', 'inputHook', 'alpr', 'callAlerts', 'follow', 'notify', 'staffAlerts', 'quietMdt', 'tabletButton', 'screenshots', 'testUpdates']) if (typeof s[k] === 'boolean') out[k] = s[k];
   const appearance = s.phoneAppearance;
@@ -198,6 +241,6 @@ function brightness(settings, device) {
 
 module.exports = {
   brightness,
-  DEPARTMENTS, PANELS, DEVICES, LANDMARK_NAMES, PHONE_APPS, DEFAULTS, RADIO_SIZES,
+  DEPARTMENTS, DEPARTMENTS_URL, cleanDepartmentNames, useDepartmentNames, departmentShort, PANELS, DEVICES, LANDMARK_NAMES, PHONE_APPS, DEFAULTS, RADIO_SIZES,
   department, isScrpUrl, allowedInPanel, validHotkey, hotkeyLabel, withDefaults, phoneAppUrl,
 };

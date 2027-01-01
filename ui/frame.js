@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* The line-up frame: drag it over the game's MDT or phone screen. Moving and
    sizing happen in main (the window moves under the pointer, so the drag is

@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* The radio page names the talk key the way the browser does ({kind:'key',
    code:'KeyV'} or {kind:'mouse', button:3}); the global hook (uiohook)

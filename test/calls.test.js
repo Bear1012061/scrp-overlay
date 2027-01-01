@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* Call alerts over the game (calls.js): only when someone else puts you on
    a call, or a new P1 comes in, and never for what was already there. */
@@ -117,6 +120,10 @@ test('handheld radio: the corner grip keeps its shape and top left, and stays on
   assert.strictEqual(layout.dragged(from, 0, -2000, d).height, layout.HANDHELD_MIN);
   const big = layout.dragged(from, 0, 5000, d);
   assert.ok(big.y + big.height <= 1080 && big.x + big.width <= 1920);
+  // partly off the bottom of the screen: starting the drag doesn't shrink it
+  const low = { x: 100, y: 400, width: 375, height: 900 };
+  assert.strictEqual(layout.dragged(low, 0, 1, d).height, 900);
+  assert.ok(layout.dragged(low, 0, -200, d).height < 900);
   // a small one is narrower than 200 and still comes back after a restart
   const config = require('../config');
   const small = layout.dragged(from, 0, -2000, d);

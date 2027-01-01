@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 /* 911 voice with the AI dispatcher: the same client civ.scrpmdt.com uses
    (civilian/911_voice.js), copied here because the phone can only load its
    own scripts. Keep the two in step. */

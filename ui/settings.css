@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 @font-face{font-family:Sora;src:url('../assets/fonts/sora-latin-400-normal.woff2') format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:Sora;src:url('../assets/fonts/sora-latin-600-normal.woff2') format('woff2');font-weight:600;font-display:swap}
 :root{--bg:#061b30;--panel:#0b2b49;--line:#27445e;--text:#fff;--muted:#bac8d5;--gold:#c5a45d;color-scheme:dark}

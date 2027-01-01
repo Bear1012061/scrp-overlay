@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* The Lookup tab in the game's MDT (between the game's own buttons and
    the SCRP MDT button). Left: a search box and the civilians closest to

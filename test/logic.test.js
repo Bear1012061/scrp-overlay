@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -53,9 +56,9 @@ test('settings: notifications and the tablet button are on unless switched off',
   assert.strictEqual(config.withDefaults({ hotbar: { x: 1, y: 1, d: 9000 } }).hotbar, null);
 });
 
-test('hotkeys: keys that never type alone (numpad too); letters, numbers and Space need a modifier', () => {
-  for (const k of ['F7', 'F24', 'Ctrl+M', 'Alt+Shift+1', 'Insert', 'Ctrl+F7', 'numadd', 'num5', 'numsub', 'Ctrl+numadd', 'Up', 'PrintScreen', 'Scrolllock', 'Ctrl+Space', 'Shift+Enter']) assert.ok(config.validHotkey(k), k);
-  for (const k of ['M', '1', 'F25', 'Ctrl+', 'Ctrl+Nope', '', null, 'Space', 'Tab', 'Enter', '-', 'numenter']) assert.ok(!config.validHotkey(k), String(k));
+test('hotkeys: F-keys, the numpad and a few others alone; anything that types or moves needs Ctrl or Alt', () => {
+  for (const k of ['F7', 'F24', 'Ctrl+M', 'Alt+Shift+1', 'Insert', 'Ctrl+F7', 'Shift+F7', 'numadd', 'num5', 'numsub', 'Ctrl+numadd', 'Shift+numadd', 'Ctrl+Up', 'PrintScreen', 'Scrolllock', 'Ctrl+Space', 'Alt+Enter']) assert.ok(config.validHotkey(k), k);
+  for (const k of ['M', '1', 'F25', 'Ctrl+', 'Ctrl+Nope', '', null, 'Space', 'Tab', 'Enter', '-', 'numenter', 'Up', 'Left', 'Shift+1', 'Shift+M', 'Shift+Space', 'Shift+Enter', 'Shift+Up']) assert.ok(!config.validHotkey(k), String(k));
   assert.strictEqual(config.withDefaults({ hotkeys: { radio: 'numadd' } }).hotkeys.radio, 'numadd');
 });
 
@@ -718,4 +721,27 @@ test('the isolated watcher bridge tags scores and errors with the current calibr
   configHandler(null, { generation: 6 });
   watch.failed('ended');
   assert.deepEqual(sent, [['watch-readings', 5, { phoneOpen: 255 }], ['watch-failed', 6, 'ended']]);
+});
+
+test('department names from the server: only a name and an scrpmdt.com address, and back again', () => {
+  const lc = () => config.DEPARTMENTS.find(d => d.key === 'lcpd');
+  const before = { ...lc() };
+  const got = config.cleanDepartmentNames({
+    lcpd: { name: 'Example Police Department', mdt: 'https://example.scrpmdt.com/' },
+    fpd: { name: 'Bad', mdt: 'https://example.com/' },
+    ffd: { name: '<b>x</b>', mdt: 'https://ffd2.scrpmdt.com/' },
+    nope: { name: 'Nobody', mdt: 'https://nobody.scrpmdt.com/' },
+    __proto__: { name: 'Proto Police', mdt: 'https://proto.scrpmdt.com/' },
+  });
+  assert.deepStrictEqual(Object.keys(got), ['lcpd']);
+  for (const bad of [null, [], 'x', { lcpd: 'x' }, { lcpd: { name: 'Fine Name', mdt: 'https://a.scrpmdt.com/MainPage/' } }]) assert.deepStrictEqual(config.cleanDepartmentNames(bad), {});
+  config.useDepartmentNames(got);
+  assert.strictEqual(lc().name, 'Example Police Department');
+  assert.strictEqual(config.department('lcpd').mdt, 'https://example.scrpmdt.com/');
+  assert.strictEqual(lc().cad, true);   // what it has stays
+  assert.strictEqual(config.departmentShort('lcpd'), 'EXAMPLE');   // the MDT's title bar
+  assert.deepStrictEqual(config.withDefaults({ departmentNames: got }).departmentNames, got);
+  config.useDepartmentNames({});
+  assert.deepStrictEqual({ ...lc() }, before);
+  assert.strictEqual(config.departmentShort('lcpd'), 'LCPD');
 });

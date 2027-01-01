@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 const $ = id => document.getElementById(id);
 const NAMES = { mdt: 'MDT', phone: 'Phone', radio: 'Radio', tablet: 'Tablet' };
@@ -214,10 +217,11 @@ function accelerator(e) {
   if (/^Numpad/.test(e.code) && /^[0-9]$/.test(key)) key = 'num' + key;   // with Num Lock off these are arrows and Home/End, below
   else if (/^Numpad/.test(e.code) && NUMPAD[key]) key = NUMPAD[key];
   else if (/^F([1-9]|1\d|2[0-4])$/.test(key)) { /* as is */ }
-  else if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);   // by position, so Shift+1 is "Shift+1", not "!"
-  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
+  else if (/^[a-z]$/i.test(key)) key = key.toUpperCase();   // letters as the keyboard's layout has them (AZERTY's A is A)
+  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);   // by position, so Ctrl+Shift+1 is that, not "!"
   else if (PUNCT[e.code]) key = PUNCT[e.code];
-  else if (/^[a-z0-9]$/i.test(key)) key = key.toUpperCase();
+  else if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);   // a layout without Latin letters
+  else if (/^[0-9]$/.test(key)) key = key.toUpperCase();
   else if (['Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', 'PrintScreen'].includes(key)) { /* as is */ }
   else if (ARROWS[key]) key = ARROWS[key];
   else if (key === 'ScrollLock') key = 'Scrolllock';
@@ -237,10 +241,9 @@ for (const input of document.querySelectorAll('input.key')) {
     const panel = input.dataset.panel;
     const value = e.key === 'Backspace' ? '' : accelerator(e);
     if (value === null) return;
-    if (!/\+/.test(value) && /^([A-Z0-9]|Space|Tab|Enter|[`\-=\[\];',./\\])$/.test(value)) {
-      input.value = 'Add Ctrl, Alt or Shift (it types in chat)';   // stays recording
-      return;
-    }
+    const last = value.split('+').pop();
+    if (!/(^|\+)(Ctrl|Alt)\+/.test(value) && /^(Up|Down|Left|Right)$/.test(last)) { input.value = 'Add Ctrl or Alt (the game uses it)'; return; }   // stays recording
+    if (!/(^|\+)(Ctrl|Alt)\+/.test(value) && /^([A-Z0-9]|Space|Tab|Enter|[`\-=\[\];',./\\])$/.test(last)) { input.value = 'Add Ctrl or Alt (it types in chat)'; return; }
     input.classList.remove('recording');
     save({ hotkeys: Object.assign({}, current.settings.hotkeys, { [panel]: value }) }).then(() => input.blur());
   });

@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* The CAD tab in the game's MDT (between Lookup and the SCRP MDT button).
    Left: me and my status, the active calls, and closed calls I was on.

@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* ALPR hits for the alert that shows over the game while the MDT panel is
    closed. The MDT's own plate watch (MainPage/plate_watch.js) shows them

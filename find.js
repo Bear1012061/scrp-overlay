@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* Finding the game's MDT and phone screens in a screenshot, so lining up is
    one click (the frame still shows for nudging) and our pieces take the

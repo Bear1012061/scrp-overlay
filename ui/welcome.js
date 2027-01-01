@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 /* The welcome window. The first time (and from the tray's "Setup guide") it
    walks through all of the setup, one thing per screen. After an update it
    says what's new. */

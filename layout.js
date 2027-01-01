@@ -1,3 +1,6 @@
+/* SCRP Overlay. Copyright (c) Bear112006. All rights reserved.
+   Public so it can be read and checked, not open source. No copying, changing
+   or reuse, in whole or in part, without written permission from Bear112006. */
 'use strict';
 /* Where the radio and the alert open before anyone has moved them, and
    converting areas to fractions of a display. The MDT and phone follow the
@@ -43,7 +46,8 @@ function dragged(start, dx, dy, display) {
   const r = Math.round;
   const want = start.height + (dy + dx * 720 / 300) / 2;   // down or right, either grows it
   const room = Math.min(display.y + display.height - start.y, (display.x + display.width - start.x) * 720 / 300);
-  const height = r(Math.max(HANDHELD_MIN, Math.min(want, room, display.height)));
+  // never smaller than it was just for starting the drag partly off the screen
+  const height = r(Math.max(HANDHELD_MIN, Math.min(want, Math.max(room, start.height), display.height)));
   return { x: start.x, y: start.y, width: r(height * 300 / 720), height };
 }
 
