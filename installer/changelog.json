@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.3.7",
+    "date": "2027-01-01",
+    "notes": [
+      "Customize the phone home screen and lock screen with colors and your own wallpapers.",
+      "New phone apps and a new voice 911.",
+      "Better device tracking, a full-screen status bar, and the phone comes back properly after a screenshot.",
+      "Set the Roblox phone number key so notifications can open the phone.",
+      "Resize the handheld radio by dragging its bottom corner.",
+      "Numpad keys, Print Screen and Scroll Lock work as hotkeys on their own. Hotkeys that type in chat, like Shift plus a letter, now need Ctrl or Alt.",
+      "Switch department from the MDT's title bar.",
+      "Experimental HDR phone rendering."
+    ]
+  },
+  {
     "version": "0.3.7-beta.1",
     "date": "2026-12-21",
     "notes": [
