@@ -77,3 +77,19 @@ test('window samples reproduce calibrated grids with a negative monitor origin',
   const rows=Array.from({length:36},(_,i)=>data.subarray(((18+i)*128+32)*4,((18+i)*128+96)*4));
   assert.equal(p.measure(Buffer.concat(rows)).result.mdtOpen,0);
 });
+
+test('sign-remote.js signs exactly what the app checks, with the app\'s key', () => {
+  const remote = require('../installer/sign-remote');
+  const updater = require('../updater');
+  assert.strictEqual(remote.PUBLIC_KEY, require('../update-key.json').publicKey);
+  const d = { version: '1.2.3', file: 'SCRP-Overlay-Setup-1.2.3.exe', size: 2e6, sha256: 'a'.repeat(64), notes: ['One', '', 'x'.repeat(300)],
+    platforms: { 'mac-arm64': { file: 'SCRP-Overlay-1.2.3-mac-arm64.zip', size: 3e6, sha256: 'b'.repeat(64) }, 'mac-x64': { file: 'SCRP-Overlay-1.2.3-mac-x64.zip', size: 3e6, sha256: 'c'.repeat(64) }, linux: { file: 'SCRP-Overlay-1.2.3-linux-x86_64.AppImage', size: 3e6, sha256: 'd'.repeat(64) } } };
+  const beta = { ...d, version: '1.2.3-beta.1', channel: 'beta', file: 'SCRP-Overlay-Setup-1.2.3-beta.1.exe', platforms: {} };
+  for (const [m, ch, keys] of [[d, 'stable', ['win', 'mac-arm64', 'mac-x64', 'linux']], [beta, 'beta', ['win']], [{ ...d, size: 5 }, 'stable', ['win']], [d, 'beta', ['win']]]) {
+    for (const k of keys) {
+      assert.deepStrictEqual(remote.readManifest(m, k, ch), updater.readManifest(m, k, ch), k + ' ' + ch);
+      const r = remote.readManifest(m, k, ch);
+      if (r) assert.ok(remote.payload(r).equals(updater.payload(r)));
+    }
+  }
+});
