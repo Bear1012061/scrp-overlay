@@ -73,8 +73,10 @@ function main() {
   }
 
   // 2. A hash for every file inside it.
-  const pin = require('../update-key.json').publicKey;
-  if (!pin || JSON.parse(asar.extractFile(asarPath,'update-key.json')).publicKey !== pin) throw Error('Rebuild with the signing public key');
+  const pin = require('../update-key.json');
+  const built = JSON.parse(asar.extractFile(asarPath,'update-key.json'));
+  if (!pin.publicKey || built.publicKey !== pin.publicKey || JSON.stringify(built.publicKeys) !== JSON.stringify(pin.publicKeys))
+    throw Error('Rebuild with the signing public keys');
   const helper = path.join(path.dirname(asarPath), 'game.exe');
   if (hashFile(helper) !== hashFile(path.join(ROOT,'installer/build/game.exe'))) throw Error('Rebuild game.exe');
   const listed = asar.listPackage(asarPath, { isPack: false }).map(p => p.replace(/\\/g, '/'));

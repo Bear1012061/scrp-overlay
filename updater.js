@@ -116,15 +116,23 @@ function payload(manifest) {
   return Buffer.from('SCRP Overlay update v1\n' + JSON.stringify(manifest));
 }
 
-function verifiedManifest(data, platform, publicKey = require('./update-key.json').publicKey, channel = 'stable') {
-  try {
-    const manifest = readManifest(data, platform, channel);
-    const signature = data?.signatures?.[platform];
-    if (!manifest || !publicKey || typeof signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return null;
-    const key = crypto.createPublicKey(publicKey);
-    if (key.asymmetricKeyType !== 'ed25519') return null;
-    return crypto.verify(null, payload(manifest), key, Buffer.from(signature, 'base64')) ? manifest : null;
-  } catch { return null; }
+/* The keys updates may be signed with (update-key.json): any one will do. */
+function trustedKeys() {
+  const pin = require('./update-key.json');
+  return pin.publicKeys || [pin.publicKey];
 }
 
-module.exports = { payload, verifiedManifest, compareVersions, newest, channelOf, platformKey, readManifest, download };
+function verifiedManifest(data, platform, publicKey = trustedKeys(), channel = 'stable') {
+  const manifest = readManifest(data, platform, channel);
+  const signature = data?.signatures?.[platform];
+  if (!manifest || typeof signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return null;
+  for (const pem of [].concat(publicKey || [])) {
+    try {
+      const key = crypto.createPublicKey(pem);
+      if (key.asymmetricKeyType === 'ed25519' && crypto.verify(null, payload(manifest), key, Buffer.from(signature, 'base64'))) return manifest;
+    } catch {}
+  }
+  return null;
+}
+
+module.exports = { payload, trustedKeys, verifiedManifest, compareVersions, newest, channelOf, platformKey, readManifest, download };

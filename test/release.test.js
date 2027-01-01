@@ -33,6 +33,13 @@ test('signed updates bind the platform, metadata and actual file', t => {
     assert.equal(verifiedManifest({...signed,...changes},'win',key),null);
   assert.equal(verifiedManifest(signed,'linux',key),null);
   assert.equal(verifiedManifest(signed,'win',pem(crypto.generateKeyPairSync('ed25519'))),null);
+  // Any one of the trusted keys will do; none of them, or junk, won't.
+  const other = pem(crypto.generateKeyPairSync('ed25519'));
+  assert.equal(verifiedManifest(signed,'win',[other,key]).file, manifest.file);
+  assert.equal(verifiedManifest(signed,'win',[key,other]).file, manifest.file);
+  assert.equal(verifiedManifest(signed,'win',[other]),null);
+  assert.equal(verifiedManifest(signed,'win',['not a key',key]).file, manifest.file);
+  assert.equal(verifiedManifest(signed,'win',[]),null);
   bytes[0]++;
   fs.writeFileSync(installer,bytes);
   assert.throws(() => signRelease(dir,keys.privateKey,key), /mismatch/);

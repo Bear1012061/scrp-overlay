@@ -1,3 +1,7 @@
 {
-  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6utVzFr0W+DOzbrg12YdoDXTOiSJrYmbYwDCmy3MtFU=\n-----END PUBLIC KEY-----\n"
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6utVzFr0W+DOzbrg12YdoDXTOiSJrYmbYwDCmy3MtFU=\n-----END PUBLIC KEY-----\n",
+  "publicKeys": [
+    "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6utVzFr0W+DOzbrg12YdoDXTOiSJrYmbYwDCmy3MtFU=\n-----END PUBLIC KEY-----\n",
+    "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAUCM7w+6aQeqPrkZKX/2qrAaCqDad0PArJggfKqeA9Gs=\n-----END PUBLIC KEY-----\n"
+  ]
 }
