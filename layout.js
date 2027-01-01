@@ -36,6 +36,17 @@ function resized(bounds, size, display) {
   return { x, y, width, height };
 }
 
+/** The handheld radio while its corner grip is dragged: the top left stays,
+    the shape stays 300 x 720, and it fits on its display. */
+const HANDHELD_MIN = 300;
+function dragged(start, dx, dy, display) {
+  const r = Math.round;
+  const want = start.height + (dy + dx * 720 / 300) / 2;   // down or right, either grows it
+  const room = Math.min(display.y + display.height - start.y, (display.x + display.width - start.x) * 720 / 300);
+  const height = r(Math.max(HANDHELD_MIN, Math.min(want, room, display.height)));
+  return { x: start.x, y: start.y, width: r(height * 300 / 720), height };
+}
+
 /** Saved bounds if enough of them still shows on a connected display to grab
     (a radio tucked mostly off the edge stays there), else the default. */
 function placed(panel, saved, displays, primary, size) {
@@ -60,4 +71,4 @@ function toolBounds({ x, y, d }) {
   return { x: Math.round(x - size / 2), y: Math.round(y - size / 2), width: size, height: size };
 }
 
-module.exports = { toolBounds, HANDHELD, defaultBounds, resized, placed, relativeRect };
+module.exports = { toolBounds, HANDHELD, HANDHELD_MIN, defaultBounds, resized, dragged, placed, relativeRect };

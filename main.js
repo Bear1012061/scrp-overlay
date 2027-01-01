@@ -909,6 +909,21 @@ ipcMain.handle('system-permissions',(e)=>{
 
 /* The radio page's own minimize and close buttons hide it; it keeps playing. */
 ipcMain.on('radio-open-settings',e=>{if(fromRadio(e))openSettings('radio');});
+/* The handheld radio's corner grip. The window can't be resized by its
+   edges (it's see-through around the drawing), so the page asks. */
+let radioResizeFrom = null;
+ipcMain.on('radio-resize', (e, phase, dx, dy) => {
+  if (!fromRadio(e) || settings.radioStyle !== 'handheld' || !alive(radioWin)) return;
+  if (phase === 'start') { radioResizeFrom = radioWin.getBounds(); return; }
+  if (!radioResizeFrom) return;
+  if (phase === 'move' && Number.isFinite(dx) && Number.isFinite(dy)) {
+    radioWin.setBounds(layout.dragged(radioResizeFrom, dx, dy, screen.getDisplayMatching(radioResizeFrom).bounds));
+  } else if (phase === 'end') {
+    radioResizeFrom = null;
+    settings.bounds.radioHandheld = radioWin.getBounds();
+    save();
+  }
+});
 ipcMain.on('window', (e, what) => { if (fromRadio(e) && (what === 'minimize' || what === 'close')) radioWin.hide(); });
 /* The page switched looks: remember it and open the radio again in the
    right window. */
@@ -1199,6 +1214,7 @@ function state() {
       learned: Object.fromEntries(Object.entries(settings.learned).map(([k, l]) => [k, { threshold: l.threshold }])),
     },
     radioBindings: radioSettings.bindings((readJson('radio-keys.json')||{}).hotkeys || {ptt:{kind:'key',code:'Backquote'}}),
+    hotkeyLabels: Object.fromEntries(config.PANELS.map(p => [p, config.hotkeyLabel(settings.hotkeys[p])])),
     radioConnected: !!radioPage(), departments: config.DEPARTMENTS, hotkeyFailures, alprState, diff, open, lining, hookRunning, windows, autoWhite, watch: watchState, canFollow: CAN_FOLLOW,
     seen: Object.fromEntries(config.LANDMARK_NAMES.map(n => [n, latches[n].open])),
   };
@@ -1295,7 +1311,7 @@ function buildTray() {
     tray.setToolTip('SCRP Overlay');
     tray.on('click', openSettings);
   }
-  const key = n => (settings.hotkeys[n] ? `  (${settings.hotkeys[n]})` : '');
+  const key = n => (settings.hotkeys[n] ? `  (${config.hotkeyLabel(settings.hotkeys[n])})` : '');
   tray.setContextMenu(Menu.buildFromTemplate([
     ...config.PANELS.map(n => ({ label: TITLES[n] + key(n), click: () => toggle(n) })),
     { type: 'separator' },
@@ -1987,7 +2003,7 @@ function updateTool() {
   }
   toolWin.setBounds(bounds);
   // Its hotkey in the corner, like the game's numbers on its own tools.
-  const key = String(settings.hotkeys.tablet || '').split('+').pop();
+  const key = config.hotkeyLabel(String(settings.hotkeys.tablet || '').split('+').pop()).replace(/^Num /, '');
   toolWin.webContents.send('tool', { on: isOpen('tablet'), waiting: staffWaiting(), key: key.length <= 3 ? key : '' });
   if (!toolWin.isVisible()) toolWin.showInactive();
 }

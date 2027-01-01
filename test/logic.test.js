@@ -53,9 +53,15 @@ test('settings: notifications and the tablet button are on unless switched off',
   assert.strictEqual(config.withDefaults({ hotbar: { x: 1, y: 1, d: 9000 } }).hotbar, null);
 });
 
-test('hotkeys: F-keys alone, anything else with a modifier', () => {
-  for (const k of ['F7', 'F24', 'Ctrl+M', 'Alt+Shift+1', 'Insert', 'Ctrl+F7']) assert.ok(config.validHotkey(k), k);
-  for (const k of ['M', '1', 'F25', 'Ctrl+', 'Ctrl+Nope', '', null]) assert.ok(!config.validHotkey(k), String(k));
+test('hotkeys: keys that never type alone (numpad too); letters, numbers and Space need a modifier', () => {
+  for (const k of ['F7', 'F24', 'Ctrl+M', 'Alt+Shift+1', 'Insert', 'Ctrl+F7', 'numadd', 'num5', 'numsub', 'Ctrl+numadd', 'Up', 'PrintScreen', 'Scrolllock', 'Ctrl+Space', 'Shift+Enter']) assert.ok(config.validHotkey(k), k);
+  for (const k of ['M', '1', 'F25', 'Ctrl+', 'Ctrl+Nope', '', null, 'Space', 'Tab', 'Enter', '-', 'numenter']) assert.ok(!config.validHotkey(k), String(k));
+  assert.strictEqual(config.withDefaults({ hotkeys: { radio: 'numadd' } }).hotkeys.radio, 'numadd');
+});
+
+test('hotkeys read the way the keyboard says', () => {
+  assert.deepStrictEqual(['numadd', 'Ctrl+numsub', 'num7', 'F7', 'Scrolllock', 'Ctrl+Shift+M', ''].map(config.hotkeyLabel),
+    ['Num +', 'Ctrl+Num -', 'Num 7', 'F7', 'Scroll Lock', 'Ctrl+Shift+M', '']);
 });
 
 test('panels keep SCRP sites and sign-in; everything else goes to the browser', () => {

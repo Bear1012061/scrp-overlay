@@ -23,6 +23,11 @@ contextBridge.exposeInMainWorld('radioDesktop', {
   setPttKey(key) { ipcRenderer.send('ptt-key', clean(key)); },
   /* Which look the page is in: 'classic' or 'handheld' (the app sizes its window for it). */
   setStyle(name) { if (name === 'classic' || name === 'handheld') ipcRenderer.send('radio-style', name); },
+  /* The handheld look's corner grip: 'start', then 'move' with how far the
+     pointer went since (screen pixels), then 'end'. */
+  resize(phase, dx, dy) {
+    if (['start', 'move', 'end'].includes(phase)) ipcRenderer.send('radio-resize', phase, Number(dx) || 0, Number(dy) || 0);
+  },
   minimize() { ipcRenderer.send('window', 'minimize'); },
   close() { ipcRenderer.send('window', 'close'); },
 });

@@ -65,7 +65,7 @@
   document.getElementById('main').classList.add('guide');
   document.title = 'Set up SCRP Overlay';
   let state = null, status = { mdt: false, phone: false }, at2 = 0, pages = [];
-  const hk = name => (state && state.settings.hotkeys[name]) || '';
+  const hk = name => (state && ((state.hotkeyLabels || {})[name] || state.settings.hotkeys[name])) || '';
 
   function build() {
     pages = [

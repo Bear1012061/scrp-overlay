@@ -108,3 +108,17 @@ test('settings: call alerts on by default, radio size checked', () => {
   assert.strictEqual(config.withDefaults({ radioSize: 'large' }).radioSize, 'large');
   assert.strictEqual(config.withDefaults({ radioSize: 'huge' }).radioSize, 'medium');
 });
+
+test('handheld radio: the corner grip keeps its shape and top left, and stays on the screen', () => {
+  const d = { x: 0, y: 0, width: 1920, height: 1080 }, from = { x: 1500, y: 200, width: 250, height: 600 };
+  const grown = layout.dragged(from, 0, 100, d);
+  assert.deepStrictEqual([grown.x, grown.y, grown.height], [1500, 200, 650]);
+  assert.strictEqual(grown.width, Math.round(650 * 300 / 720));
+  assert.strictEqual(layout.dragged(from, 0, -2000, d).height, layout.HANDHELD_MIN);
+  const big = layout.dragged(from, 0, 5000, d);
+  assert.ok(big.y + big.height <= 1080 && big.x + big.width <= 1920);
+  // a small one is narrower than 200 and still comes back after a restart
+  const config = require('../config');
+  const small = layout.dragged(from, 0, -2000, d);
+  assert.deepStrictEqual(config.withDefaults({ bounds: { radioHandheld: small } }).bounds.radioHandheld, small);
+});

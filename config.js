@@ -105,12 +105,20 @@ function allowedInPanel(url) {
   } catch (e) { return false; }
 }
 
-/* Electron accelerators: F1-F24, or modifiers plus one key ("Ctrl+Shift+M"). */
-const ACCEL = /^((Ctrl|Control|Alt|Shift|Super|CommandOrControl)\+)*(F([1-9]|1\d|2[0-4])|[A-Z0-9]|Num[0-9]|Insert|Home|End|PageUp|PageDown|Delete|`|-|=|\[|\]|;|'|,|\.|\/|\\)$/;
+/* Electron accelerators: a key on its own, or modifiers plus one key ("Ctrl+Shift+M"). */
+const ALONE = 'F([1-9]|1\\d|2[0-4])|Insert|Home|End|PageUp|PageDown|Delete|num[0-9]|numadd|numsub|nummult|numdiv|numdec|Up|Down|Left|Right|PrintScreen|Scrolllock';
+const ACCEL = new RegExp("^((Ctrl|Control|Alt|Shift|Super|CommandOrControl)\\+)*(" + ALONE + "|[A-Z0-9]|Num[0-9]|Space|Tab|Enter|`|-|=|\\[|\\]|;|'|,|\\.|\\/|\\\\)$");
 function validHotkey(s) {
   if (typeof s !== 'string' || !ACCEL.test(s)) return false;
-  // A bare letter or number would fire while typing in the game's chat.
-  return /\+/.test(s) || /^(F\d+|Insert|Home|End|PageUp|PageDown|Delete)$/.test(s);
+  // A bare letter, number, Space, Tab, Enter or punctuation would fire while typing in the game's chat.
+  return /\+./.test(s) || new RegExp('^(' + ALONE + ')$').test(s);
+}
+
+/** How a hotkey reads on screen: "numadd" is "Num +". */
+const NUM_NAMES = { numadd: 'Num +', numsub: 'Num -', nummult: 'Num *', numdiv: 'Num /', numdec: 'Num .' };
+function hotkeyLabel(s) {
+  if (!s) return '';
+  return String(s).split('+').map(k => NUM_NAMES[k] || (/^num[0-9]$/.test(k) ? 'Num ' + k.slice(3) : k === 'Scrolllock' ? 'Scroll Lock' : k === 'PrintScreen' ? 'Print Screen' : k)).join('+');
 }
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
@@ -158,7 +166,7 @@ function withDefaults(saved) {
   const hk = s.hotkeys || {};
   for (const p of PANELS) if (hk[p] === '' || validHotkey(hk[p])) out.hotkeys[p] = hk[p];
   for (const d of DEVICES) { const b = cleanBounds((s.screens || {})[d], 100); if (b) out.screens[d] = b; }
-  for (const k of ['radio', 'radioHandheld', 'tablet']) { const b = cleanBounds((s.bounds || {})[k]); if (b) out.bounds[k] = b; }
+  for (const k of ['radio', 'radioHandheld', 'tablet']) { const b = cleanBounds((s.bounds || {})[k], k === 'radioHandheld' ? 100 : 200); if (b) out.bounds[k] = b; }   // a small handheld is narrower than 200
   if (s.radioStyle === 'handheld') out.radioStyle = 'handheld';
   if (RADIO_SIZES.includes(s.radioSize)) out.radioSize = s.radioSize;
   for (const n of LANDMARK_NAMES) { const l = cleanLearned((s.learned || {})[n]); if (l) out.learned[n] = l; }
@@ -191,5 +199,5 @@ function brightness(settings, device) {
 module.exports = {
   brightness,
   DEPARTMENTS, PANELS, DEVICES, LANDMARK_NAMES, PHONE_APPS, DEFAULTS, RADIO_SIZES,
-  department, isScrpUrl, allowedInPanel, validHotkey, withDefaults, phoneAppUrl,
+  department, isScrpUrl, allowedInPanel, validHotkey, hotkeyLabel, withDefaults, phoneAppUrl,
 };

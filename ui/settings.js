@@ -63,7 +63,7 @@ function render(state) {
   renderRadio(state);
 
   for (const input of document.querySelectorAll('input.key')) {
-    if (!input.classList.contains('recording')) input.value = s.hotkeys[input.dataset.panel] || 'None';
+    if (!input.classList.contains('recording')) input.value = (state.hotkeyLabels || {})[input.dataset.panel] || s.hotkeys[input.dataset.panel] || 'None';
   }
   for (const b of document.querySelectorAll('[data-open]')) b.textContent = state.open[b.dataset.open] ? 'Close' : 'Open';
   $('hotkeyFailures').textContent = state.hotkeyFailures.length
@@ -205,12 +205,24 @@ for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('cl
 
 /* Hotkey boxes: the app's own hotkeys are paused while one is being set,
    or pressing F7 here would open the MDT instead of being recorded. */
+const NUMPAD = { '+': 'numadd', '-': 'numsub', '*': 'nummult', '/': 'numdiv', '.': 'numdec', ',': 'numdec' };
+const PUNCT = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\' };
+const ARROWS = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' };
 function accelerator(e) {
   let key = e.key;
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return null;
-  if (/^F([1-9]|1\d|2[0-4])$/.test(key)) { /* as is */ }
+  if (/^Numpad/.test(e.code) && /^[0-9]$/.test(key)) key = 'num' + key;   // with Num Lock off these are arrows and Home/End, below
+  else if (/^Numpad/.test(e.code) && NUMPAD[key]) key = NUMPAD[key];
+  else if (/^F([1-9]|1\d|2[0-4])$/.test(key)) { /* as is */ }
+  else if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);   // by position, so Shift+1 is "Shift+1", not "!"
+  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
+  else if (PUNCT[e.code]) key = PUNCT[e.code];
   else if (/^[a-z0-9]$/i.test(key)) key = key.toUpperCase();
-  else if (['Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Delete'].includes(key)) { /* as is */ }
+  else if (['Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', 'PrintScreen'].includes(key)) { /* as is */ }
+  else if (ARROWS[key]) key = ARROWS[key];
+  else if (key === 'ScrollLock') key = 'Scrolllock';
+  else if (key === ' ') key = 'Space';
+  else if (key === 'Tab' || key === 'Enter') { /* as is */ }
   else return null;
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
   return mods.concat(key).join('+');
@@ -225,6 +237,10 @@ for (const input of document.querySelectorAll('input.key')) {
     const panel = input.dataset.panel;
     const value = e.key === 'Backspace' ? '' : accelerator(e);
     if (value === null) return;
+    if (!/\+/.test(value) && /^([A-Z0-9]|Space|Tab|Enter|[`\-=\[\];',./\\])$/.test(value)) {
+      input.value = 'Add Ctrl, Alt or Shift (it types in chat)';   // stays recording
+      return;
+    }
     input.classList.remove('recording');
     save({ hotkeys: Object.assign({}, current.settings.hotkeys, { [panel]: value }) }).then(() => input.blur());
   });
